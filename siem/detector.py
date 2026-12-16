@@ -1,26 +1,42 @@
 import time
 import json
 import os
+import urllib.request
 
 LOG_FILE = "/logs/security.log"
-UMBRAL_FALLOS = 3  # A los 3 fallos consideramos que es un ataque
+SOAR_WEBHOOK_URL = "http://victima:3000/admin/block-ip"
+UMBRAL_FALLOS = 3
 
 intentos_fallidos = {}
-ips_alertadas = set()
+ips_bloqueadas = set()
 
-print("[*] SIEM en Python iniciado. Monitorizando logs en tiempo real...")
+def bloquear_ip_atacante(ip):
+    try:
+        datos = json.dumps({"ip": ip}).encode("utf-8")
+        req = urllib.request.Request(
+            SOAR_WEBHOOK_URL,
+            data=datos,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            if resp.status == 200:
+                print(f"🛡️ [ACCIÓN SOAR] Orden de bloqueo ejecutada con éxito contra {ip}")
+    except Exception as e:
+        print(f"[ERROR SOAR] No se pudo bloquear la IP {ip}: {e}")
+
+print("[*] SIEM + SOAR en Python iniciado. Defensa activa activada...")
 
 while not os.path.exists(LOG_FILE):
     time.sleep(1)
 
 with open(LOG_FILE, "r") as f:
-    # Nos vamos al final del archivo para leer solo eventos nuevos
     f.seek(0, 2)
     
     while True:
         linea = f.readline()
         if not linea:
-            time.sleep(0.2)
+            time.sleep(0.05)
             continue
             
         try:
@@ -31,22 +47,24 @@ with open(LOG_FILE, "r") as f:
 
             if status == "FAILED":
                 intentos_fallidos[ip] = intentos_fallidos.get(ip, 0) + 1
-                print(f"[INFO] Fallo de login detectado desde {ip} (Total: {intentos_fallidos[ip]})")
+                print(f"[INFO] Fallo de login desde {ip} (Total: {intentos_fallidos[ip]})")
 
-                # REGLA DE DETECCIÓN DEL SIEM
-                if intentos_fallidos[ip] >= UMBRAL_FALLOS and ip not in ips_alertadas:
+                if intentos_fallidos[ip] >= UMBRAL_FALLOS and ip not in ips_bloqueadas:
                     print("\n" + "="*50)
-                    print("🚨 [ALERTA CRÍTICA - FUERZA BRUTA DETECTADA] 🚨")
-                    print(f"IP Atacante: {ip} | Usuario objetivo: {user}")
-                    print("="*50 + "\n")
-                    ips_alertadas.add(ip)
+                    print(f"🚨 [ALERTA CRÍTICA - FUERZA BRUTA DETECTADA] 🚨")
+                    print(f"IP Atacante: {ip} | Ejecutando contención automática...")
+                    print("="*50)
+                    bloquear_ip_atacante(ip)
+                    ips_bloqueadas.add(ip)
+
+            elif status == "BLOCKED":
+                print(f"⛔ [WAF] Petición rechazada desde IP bloqueada: {ip}")
 
             elif status == "SUCCESS":
-                if ip in ips_alertadas:
-                    print(f"💀 [INCIDENTE GRAVE] La IP atacante {ip} ha conseguido entrar como '{user}'!")
+                if ip in ips_bloqueadas:
+                    print(f"💀 [BRECHA] La IP {ip} logró entrar antes del bloqueo!")
                 else:
                     intentos_fallidos[ip] = 0
 
         except json.JSONDecodeError:
             pass
-EOF
