@@ -16,6 +16,16 @@ services:
     networks:
       - red-laboratorio
 
+  siem:
+    image: python:3.11-alpine
+    working_dir: /usr/src/siem
+    volumes:
+      - ./siem:/usr/src/siem
+      - ./app/logs:/logs:ro
+    command: python -u detector.py
+    networks:
+      - red-laboratorio
+
 networks:
   red-laboratorio:
     driver: bridge
