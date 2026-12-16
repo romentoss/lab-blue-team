@@ -1,0 +1,21 @@
+services:
+  victima:
+    image: node:20-alpine
+    working_dir: /usr/src/app
+    volumes:
+      - ./app:/usr/src/app
+    ports:
+      - "3000:3000"
+    command: sh -c "npm install && node index.js"
+    networks:
+      - red-laboratorio
+
+  atacante:
+    image: alpine:latest
+    command: tail -f /dev/null
+    networks:
+      - red-laboratorio
+
+networks:
+  red-laboratorio:
+    driver: bridge
