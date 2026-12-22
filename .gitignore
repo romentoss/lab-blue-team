@@ -1,3 +1,5 @@
 app/node_modules/
 app/logs/*.log
+.env
 __pycache__/
+*.pyc

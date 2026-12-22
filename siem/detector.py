@@ -5,6 +5,7 @@ import urllib.request
 
 LOG_FILE = "/logs/security.log"
 SOAR_WEBHOOK_URL = "http://victima:3000/admin/block-ip"
+SOAR_TOKEN = os.environ["SOAR_TOKEN"]
 UMBRAL_FALLOS = 3
 
 intentos_fallidos = {}
@@ -16,7 +17,10 @@ def bloquear_ip_atacante(ip):
         req = urllib.request.Request(
             SOAR_WEBHOOK_URL,
             data=datos,
-            headers={"Content-Type": "application/json"},
+            headers={
+                    "Content-Type": "application/json",
+                    "x-soar-token": SOAR_TOKEN
+                    },
             method="POST"
         )
         with urllib.request.urlopen(req, timeout=2) as resp:
@@ -54,7 +58,10 @@ with open(LOG_FILE, "r") as f:
                     print(f"🚨 [ALERTA CRÍTICA - FUERZA BRUTA DETECTADA] 🚨")
                     print(f"IP Atacante: {ip} | Ejecutando contención automática...")
                     print("="*50)
-                    bloquear_ip_atacante(ip)
+                    resultado = bloquear_ip_atacante(ip)
+
+                    if resultado:
+                        ips_bloqueadas.add(ip)
                     ips_bloqueadas.add(ip)
 
             elif status == "BLOCKED":

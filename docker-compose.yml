@@ -1,28 +1,46 @@
+
 services:
   victima:
     image: node:20-alpine
+    container_name: blue-team-victima
     working_dir: /usr/src/app
     volumes:
       - ./app:/usr/src/app
     ports:
-      - "3000:3000"
-    command: sh -c "npm install && node index.js"
+      - "127.0.0.1:3000:3000"
+    environment:
+      SOAR_TOKEN: ${SOAR_TOKEN}
+    command: sh -c "npm ci && node index.js"
+    restart: unless-stopped
+    init: true
     networks:
       - red-laboratorio
+    
 
   atacante:
     image: alpine:latest
+    container_name: blue-team-atacante
     command: tail -f /dev/null
+    restart: unless-stopped
     networks:
       - red-laboratorio
 
   siem:
-    image: python:3.11-alpine
+    build:
+      context: ./siem
+      dockerfile: Dockerfile
+    container_name: blue-team-siem
     working_dir: /usr/src/siem
     volumes:
       - ./siem:/usr/src/siem
       - ./app/logs:/logs:ro
+    environment:
+      SOAR_TOKEN: ${SOAR_TOKEN}
     command: python -u detector.py
+    restart: unless-stopped
+    init: true
+    depends_on:
+      - victima
     networks:
       - red-laboratorio
 

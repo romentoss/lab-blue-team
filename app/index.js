@@ -1,38 +1,219 @@
+
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const net = require('net');
 
 const app = express();
-app.use(express.json());
 
-// Función clave de Blue Team: registrar eventos en formato JSON
-function logSecurityEvent(event, ip, user, status) {
-    const logEntry = JSON.stringify({
-        timestamp: new Date().toISOString(),
-        event: event,
-        source_ip: ip,
-        username: user,
-        status: status
-    }) + '\n';
+const PORT = 3000;
+const LOG_DIR = path.join(__dirname, 'logs');
+const LOG_FILE = path.join(LOG_DIR, 'security.log');
 
-    fs.appendFileSync(path.join(__dirname, 'logs', 'security.log'), logEntry);
+const SOAR_TOKEN = process.env.SOAR_TOKEN;
+
+// Inicializar directorio de logs
+fs.mkdirSync(LOG_DIR, { recursive: true });
+
+// Stream de escritura asíncrona
+const logStream = fs.createWriteStream(LOG_FILE, {
+    flags: 'a'
+});
+
+app.use(express.json({ limit: '10kb' }));
+
+// WAF: lista de IP bloqueadas
+const blockedIPs = new Set();
+
+// Normalizar IP
+function normalizeIP(ip) {
+    if (!ip) return 'unknown';
+
+    return ip.replace(/^::ffff:/, '');
 }
 
-app.post('/login', (req, res) => {
-    const { username, password } = req.body;
-    // Obtenemos la IP del atacante (limpiando el prefijo IPv6 si existe)
-    const ip = req.ip.replace('::ffff:', '');
+// Clasificación básica de severidad
+function getSeverity(statusCode) {
+    if (statusCode >= 500) return 'high';
+    if (statusCode >= 400) return 'medium';
+    return 'low';
+}
 
-    if (username === 'admin' && password === 'SuperSegura123!') {
-        logSecurityEvent('login_attempt', ip, username, 'SUCCESS');
-        return res.status(200).json({ message: 'Bienvenido admin' });
+// Logger centralizado
+function logSecurityEvent(eventData) {
+    const event = {
+        timestamp: new Date().toISOString(),
+        event_id: crypto.randomUUID(),
+        ...eventData
+    };
+
+    logStream.write(JSON.stringify(event) + '\n');
+}
+
+// Middleware de telemetría HTTP
+app.use((req, res, next) => {
+    const startTime = process.hrtime.bigint();
+
+    req.eventId = crypto.randomUUID();
+    req.sourceIP = normalizeIP(req.ip);
+    req.auditUsername = 'N/A';
+
+    res.on('finish', () => {
+        const elapsed = process.hrtime.bigint() - startTime;
+        const responseTime = Number(elapsed) / 1e6;
+
+        logSecurityEvent({
+            event: 'http_request',
+            source_ip: req.sourceIP,
+            username: req.auditUsername,
+            method: req.method,
+            endpoint: req.path,
+            status_code: res.statusCode,
+            response_time_ms: Number(responseTime.toFixed(2)),
+            user_agent: req.get('user-agent') || 'unknown',
+            event_severity: getSeverity(res.statusCode)
+        });
+    });
+
+    next();
+});
+
+// Middleware WAF
+app.use((req, res, next) => {
+    const ip = req.sourceIP;
+
+    if (blockedIPs.has(ip)) {
+        logSecurityEvent({
+            event: 'blocked_request',
+            source_ip: ip,
+            username: 'N/A',
+            status: 'BLOCKED',
+            event_severity: 'high'
+        });
+
+        return res.status(403).json({
+            message: 'Acceso denegado: IP bloqueada por seguridad'
+        });
     }
 
-    // Si falla, registramos el fallo (vital para detectar fuerza bruta)
-    logSecurityEvent('login_attempt', ip, username, 'FAILED');
-    return res.status(401).json({ message: 'Credenciales incorrectas' });
+    next();
 });
 
-app.listen(3000, () => {
-    console.log('Víctima escuchando en el puerto 3000');
+// Endpoint administrativo SOAR
+app.post('/admin/block-ip', (req, res) => {
+
+    if (!SOAR_TOKEN) {
+        return res.status(503).json({
+            message: 'SOAR no configurado'
+        });
+    }
+
+    const token = req.get('x-soar-token');
+
+    if (!token || token !== SOAR_TOKEN) {
+        return res.status(401).json({
+            message: 'No autorizado'
+        });
+    }
+
+    const { ip } = req.body;
+
+    if (!ip || net.isIP(ip) === 0) {
+        return res.status(400).json({
+            message: 'Dirección IP no válida'
+        });
+    }
+
+    if (blockedIPs.has(ip)) {
+        return res.status(200).json({
+            message: 'La IP ya estaba bloqueada'
+        });
+    }
+
+    blockedIPs.add(ip);
+
+    logSecurityEvent({
+        event: 'ip_blocked',
+        source_ip: ip,
+        username: 'SOAR',
+        status: 'BLOCKED',
+        event_severity: 'high'
+    });
+
+    console.log(`[WAF] IP bloqueada por SOAR: ${ip}`);
+
+    return res.status(200).json({
+        message: `IP ${ip} bloqueada`
+    });
 });
+
+// Login
+app.post('/login', (req, res) => {
+    const { username, password } = req.body || {};
+    const ip = req.sourceIP;
+
+    req.auditUsername =
+        typeof username === 'string'
+            ? username.slice(0, 100)
+            : 'unknown';
+
+    if (
+        username === 'admin' &&
+        password === 'SuperSegura123!'
+    ) {
+        logSecurityEvent({
+            event: 'login_attempt',
+            source_ip: ip,
+            username: req.auditUsername,
+            status: 'SUCCESS',
+            event_severity: 'low'
+        });
+
+        return res.status(200).json({
+            message: 'Bienvenido admin'
+        });
+    }
+
+    logSecurityEvent({
+        event: 'login_attempt',
+        source_ip: ip,
+        username: req.auditUsername,
+        status: 'FAILED',
+        event_severity: 'medium'
+    });
+
+    return res.status(401).json({
+        message: 'Credenciales incorrectas'
+    });
+});
+
+// Healthcheck
+app.get('/health', (req, res) => {
+    res.json({
+        status: 'healthy',
+        service: 'victima',
+        telemetry: 'active'
+    });
+});
+
+// Inicio
+const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log('Blue Team Victim iniciado');
+    console.log(`Puerto: ${PORT}`);
+    console.log('WAF: activo');
+    console.log('Telemetry: activa');
+    console.log(`Logs: ${LOG_FILE}`);
+});
+
+// Cierre ordenado
+function shutdown() {
+    server.close(() => {
+        logStream.end(() => {
+            process.exit(0);
+        });
+    });
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
