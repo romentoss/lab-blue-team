@@ -24,6 +24,12 @@ UMBRAL_FALLOS = 3
 VENTANA_SEGUNDOS = 60
 TIEMPO_APRENDIZAJE = 1800
 MINIMO_MUESTRAS = 30
+# IPs de infraestructura excluidas de la deteccion IA
+IPS_INFRAESTRUCTURA = {
+    "172.18.0.3",  # Victima
+    "172.18.0.5",  # SIEM
+    "172.18.0.6"   # API
+}
 
 MODEL_DIR = Path("/usr/src/siem/models")
 MODEL_FILE = MODEL_DIR / "isolation_forest.joblib"
@@ -202,6 +208,9 @@ def detectar_anomalias(ip, eventos):
         print(f"Errores HTTP 4xx: {caracteristicas[2]}")
         print(f"Errores HTTP 5xx: {caracteristicas[3]}")
         print(f"Endpoints diferentes: {caracteristicas[4]}")
+        print(f"Usuarios diferentes: {caracteristicas[5]}")
+        print(f"Tiempo medio de respuesta: {caracteristicas[6]:.2f} ms")
+        print(f"Metodos HTTP diferentes: {caracteristicas[7]}")
         print("=" * 55 + "\n")
 
         registrar_alerta_ia(ip, puntuacion, caracteristicas)
@@ -232,7 +241,10 @@ def registrar_alerta_ia(ip, puntuacion, caracteristicas):
             "failed_logins": int(caracteristicas[1]),
             "http_4xx": int(caracteristicas[2]),
             "http_5xx": int(caracteristicas[3]),
-            "different_endpoints": int(caracteristicas[4])
+            "different_endpoints": int(caracteristicas[4]),
+            "different_users": int(caracteristicas[5]),
+            "average_response_time": float(caracteristicas[6]),
+            "different_methods": int(caracteristicas[7])
         }
     }
 
@@ -305,6 +317,12 @@ def procesar_ventanas():
     for ip, eventos in list(eventos_por_ip.items()):
 
         if not eventos:
+            continue
+
+    # Excluir infraestructura de la deteccion IA
+        if ip in IPS_INFRAESTRUCTURA:
+            print(f"[IA] IP de infraestructura excluida: {ip}")
+            eventos_por_ip[ip].clear()
             continue
 
         caracteristicas = extraer_caracteristicas(eventos)

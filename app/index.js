@@ -24,7 +24,39 @@ const logStream = fs.createWriteStream(LOG_FILE, {
 app.use(express.json({ limit: '10kb' }));
 
 // WAF: lista de IP bloqueadas
-const blockedIPs = new Set();
+
+// Archivo persistente de IP bloqueadas
+const DATA_DIR = path.join(__dirname, 'data');
+const BLOCKED_IPS_FILE = path.join(DATA_DIR, 'blocked-ips.json');
+
+// Crear carpeta si no existe
+if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+// Cargar IP bloqueadas al iniciar
+let blockedIPs = new Set();
+
+try {
+    if (fs.existsSync(BLOCKED_IPS_FILE)) {
+        const savedIPs = JSON.parse(
+            fs.readFileSync(BLOCKED_IPS_FILE, 'utf8')
+        );
+
+        blockedIPs = new Set(savedIPs);
+        console.log(`[WAF] ${blockedIPs.size} IP bloqueadas recuperadas`);
+    }
+} catch (error) {
+    console.error('[WAF] Error cargando IP bloqueadas:', error.message);
+}
+
+// Guardar IP bloqueadas
+function saveBlockedIPs() {
+    fs.writeFileSync(
+        BLOCKED_IPS_FILE,
+        JSON.stringify([...blockedIPs], null, 2)
+    );
+}
 
 // Normalizar IP
 function normalizeIP(ip) {
@@ -79,6 +111,7 @@ app.use((req, res, next) => {
     next();
 });
 
+
 // Middleware WAF
 app.use((req, res, next) => {
     const ip = req.sourceIP;
@@ -88,7 +121,12 @@ app.use((req, res, next) => {
             event: 'blocked_request',
             source_ip: ip,
             username: 'N/A',
+            method: req.method,
+            endpoint: req.path,
+            user_agent: req.get('user-agent') || 'unknown',
+            status_code: 403,
             status: 'BLOCKED',
+            reason: 'IP_BLOCKED',
             event_severity: 'high'
         });
 
@@ -132,6 +170,7 @@ app.post('/admin/block-ip', (req, res) => {
     }
 
     blockedIPs.add(ip);
+    saveBlockedIPs();
 
     logSecurityEvent({
         event: 'ip_blocked',
@@ -148,6 +187,76 @@ app.post('/admin/block-ip', (req, res) => {
     });
 });
 
+
+// Consultar IP actualmente bloqueadas
+app.get('/admin/blocked-ips', (req, res) => {
+    if (!SOAR_TOKEN) {
+        return res.status(503).json({
+            message: 'SOAR no configurado'
+        });
+    }
+
+    const token = req.get('x-soar-token');
+
+    if (!token || token !== SOAR_TOKEN) {
+        return res.status(401).json({
+            message: 'No autorizado'
+        });
+    }
+
+    return res.status(200).json({
+        total: blockedIPs.size,
+        blocked_ips: Array.from(blockedIPs)
+    });
+});
+
+// Endpoint administrativo SOAR para desbloquear una IP
+app.post('/admin/unblock-ip', (req, res) => {
+    if (!SOAR_TOKEN) {
+        return res.status(503).json({
+            message: 'SOAR no configurado'
+        });
+    }
+
+    const token = req.get('x-soar-token');
+
+    if (!token || token !== SOAR_TOKEN) {
+        return res.status(401).json({
+            message: 'No autorizado'
+        });
+    }
+
+    const { ip } = req.body || {};
+
+    if (!ip || net.isIP(ip) === 0) {
+        return res.status(400).json({
+            message: 'Dirección IP no válida'
+        });
+    }
+
+    if (!blockedIPs.has(ip)) {
+        return res.status(404).json({
+            message: 'La IP no estaba bloqueada'
+        });
+    }
+
+    blockedIPs.delete(ip);
+    saveBlockedIPs();
+
+    logSecurityEvent({
+        event: 'ip_unblocked',
+        source_ip: ip,
+        username: 'SOAR',
+        status: 'UNBLOCKED',
+        event_severity: 'medium'
+    });
+
+    console.log(`[WAF] IP desbloqueada por SOAR: ${ip}`);
+
+    return res.status(200).json({
+        message: `IP ${ip} desbloqueada correctamente`
+    });
+});
 // Login
 app.post('/login', (req, res) => {
     const { username, password } = req.body || {};

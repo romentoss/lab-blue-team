@@ -8,11 +8,14 @@ import StatCard from './components/StatCard';
 import EventsTable from './components/EventsTable';
 import SecurityCharts from './components/SecurityCharts';
 import AIAlerts from './components/AIAlerts';
+import SOARPanel from './components/SOARPanel';
+import WAFPanel from './components/WAFPanel';
 
 function App() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [activePage, setActivePage] = useState('dashboard');
 
   useEffect(() => {
     const loadEvents = async () => {
@@ -83,29 +86,74 @@ function App() {
 
   return (
     <div className="dashboard">
-      <Sidebar />
-
+      <Sidebar
+        activePage={activePage}
+        setActivePage={setActivePage}
+      />
       <main className="main-content">
         <Header />
 
-        <section className="stats-grid">
-          {stats.map(stat => (
-            <StatCard key={stat.title} {...stat} />
-          ))}
-        </section>
-        <SecurityCharts events={events} />
-        <AIAlerts events={events} />
+        {activePage === 'dashboard' && (
+          <>
+            <section className="stats-grid">
+              {stats.map(stat => (
+                <StatCard key={stat.title} {...stat} />
+              ))}
+            </section>
 
-        {loading && <p>Cargando eventos...</p>}
+            <SecurityCharts events={events} />
+            <AIAlerts events={events} />
 
-        {error && (
-          <p className="error-message">
-            Error de conexión: {error}
-          </p>
+            {loading && <p>Cargando eventos...</p>}
+
+            {error && (
+              <p className="error-message">
+                Error de conexión: {error}
+              </p>
+            )}
+
+            {!loading && !error && (
+              <EventsTable events={events} />
+            )}
+          </>
         )}
 
-        {!loading && !error && (
-          <EventsTable events={events} />
+        {activePage === 'siem' && (
+          <section className="page-section">
+            <h2>📡 Monitorización SIEM</h2>
+            <p>Monitorización y análisis de eventos de seguridad.</p>
+            <EventsTable events={events} />
+          </section>
+        )}
+
+        {activePage === 'ia' && (
+          <section className="page-section">
+            <h2>🧠 Inteligencia Artificial</h2>
+            <AIAlerts events={events} />
+          </section>
+        )}
+
+        {activePage === 'soar' && (
+          <section className="page-section">
+            <SOARPanel events={events} />
+          </section>
+        )}
+
+        {activePage === 'waf' && (
+          <section className="page-section">
+            <WAFPanel events={events} />
+          </section>
+        )}
+
+        {activePage === 'events' && (
+          <section className="page-section">
+            <h2>📋 Eventos y logs</h2>
+            {loading && <p>Cargando eventos...</p>}
+            {error && <p className="error-message">{error}</p>}
+            {!loading && !error && (
+              <EventsTable events={events} />
+            )}
+          </section>
         )}
 
         <footer>

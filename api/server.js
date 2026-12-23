@@ -2,11 +2,14 @@
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
-
+const net = require('net');
 const app = express();
 const PORT = 3001;
 
 const LOG_FILE = '/logs/security.log';
+
+const SOAR_TOKEN = process.env.SOAR_TOKEN;
+const VICTIM_URL = 'http://victima:3000';
 
 app.use(cors());
 app.use(express.json());
@@ -19,6 +22,83 @@ app.get('/api/health', (req, res) => {
         timestamp: new Date().toISOString()
     });
 });
+
+
+
+
+// Consultar las IP bloqueadas en el WAF
+app.get('/api/waf/blocked-ips', async (req, res) => {
+    try {
+        if (!SOAR_TOKEN) {
+            return res.status(503).json({
+                error: 'SOAR no configurado'
+            });
+        }
+
+        const response = await fetch(
+            `${VICTIM_URL}/admin/blocked-ips`,
+            {
+                headers: {
+                    'x-soar-token': SOAR_TOKEN
+                }
+            }
+        );
+
+        const data = await response.json();
+
+        return res.status(response.status).json(data);
+
+    } catch (error) {
+        console.error('Error consultando IP bloqueadas:', error.message);
+
+        return res.status(502).json({
+            error: 'No se pudo conectar con el WAF'
+        });
+    }
+});
+
+// Desbloquear una IP desde el dashboard
+app.post('/api/waf/unblock-ip', async (req, res) => {
+    try {
+        if (!SOAR_TOKEN) {
+            return res.status(503).json({
+                error: 'SOAR no configurado'
+            });
+        }
+
+        const { ip } = req.body || {};
+
+        if (!ip || net.isIP(ip) === 0) {
+            return res.status(400).json({
+                error: 'Dirección IP no válida'
+            });
+        }
+
+        const response = await fetch(
+            `${VICTIM_URL}/admin/unblock-ip`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-soar-token': SOAR_TOKEN
+                },
+                body: JSON.stringify({ ip })
+            }
+        );
+
+        const data = await response.json();
+
+        return res.status(response.status).json(data);
+
+    } catch (error) {
+        console.error('Error desbloqueando IP:', error.message);
+
+        return res.status(502).json({
+            error: 'No se pudo conectar con el WAF'
+        });
+    }
+});
+
 
 // Obtener eventos del SIEM
 app.get('/api/events', (req, res) => {

@@ -1,9 +1,62 @@
+
+import { useState } from 'react';
+
 function EventsTable({ events = [] }) {
+    const [severityFilter, setSeverityFilter] = useState('ALL');
+    const [search, setSearch] = useState('');
+
+    const filteredEvents = events.filter(event => {
+        const severity = (
+            event.event_severity ||
+            event.severity ||
+            'INFO'
+        ).toUpperCase();
+
+        const eventName = (
+            event.event ||
+            event.event_type ||
+            'Evento de seguridad'
+        ).toLowerCase();
+
+        const ip = (event.source_ip || '').toLowerCase();
+
+        const matchesSeverity =
+            severityFilter === 'ALL' ||
+            severity === severityFilter;
+
+        const matchesSearch =
+            eventName.includes(search.toLowerCase()) ||
+            ip.includes(search.toLowerCase());
+
+        return matchesSeverity && matchesSearch;
+    });
+
     return (
         <section className="panel" id="events">
             <div className="panel-heading">
-                <h2>Últimos eventos de seguridad</h2>
-                <span>Registro de actividad</span>
+                <h2>Monitorización de eventos SIEM</h2>
+                <span>{filteredEvents.length} eventos visibles</span>
+            </div>
+
+            <div className="events-filters">
+                <input
+                    type="text"
+                    placeholder="Buscar por IP o tipo de evento..."
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                />
+
+                <select
+                    value={severityFilter}
+                    onChange={e => setSeverityFilter(e.target.value)}
+                >
+                    <option value="ALL">Todas las severidades</option>
+                    <option value="INFO">Informativo</option>
+                    <option value="LOW">Baja</option>
+                    <option value="MEDIUM">Media</option>
+                    <option value="HIGH">Alta</option>
+                    <option value="CRITICAL">Crítica</option>
+                </select>
             </div>
 
             <div className="table-wrapper">
@@ -18,12 +71,13 @@ function EventsTable({ events = [] }) {
                     </thead>
 
                     <tbody>
-                        {events.length > 0 ? (
-                            events.map((event, index) => {
-                                const severity =
-                                    event.severity ||
+                        {filteredEvents.length > 0 ? (
+                            filteredEvents.map((event, index) => {
+                                const severity = (
                                     event.event_severity ||
-                                    'INFO';
+                                    event.severity ||
+                                    'INFO'
+                                ).toUpperCase();
 
                                 const eventName =
                                     event.event ||
@@ -49,7 +103,9 @@ function EventsTable({ events = [] }) {
                             })
                         ) : (
                             <tr>
-                                <td colSpan="4">No hay eventos disponibles.</td>
+                                <td colSpan="4">
+                                    No se encontraron eventos.
+                                </td>
                             </tr>
                         )}
                     </tbody>

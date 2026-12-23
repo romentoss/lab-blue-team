@@ -52,6 +52,8 @@ services:
       - ./app/logs:/logs:ro
     ports:
       - "127.0.0.1:3001:3001"
+    environment:
+      SOAR_TOKEN: ${SOAR_TOKEN}
     command: sh -c "npm install && node server.js"
     restart: unless-stopped
     init: true
