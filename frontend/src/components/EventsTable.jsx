@@ -4,6 +4,8 @@ import { useState } from 'react';
 function EventsTable({ events = [] }) {
     const [severityFilter, setSeverityFilter] = useState('ALL');
     const [search, setSearch] = useState('');
+    const [dateFrom, setDateFrom] = useState('');
+    const [dateTo, setDateTo] = useState('');
 
     const filteredEvents = events.filter(event => {
         const severity = (
@@ -24,11 +26,36 @@ function EventsTable({ events = [] }) {
             severityFilter === 'ALL' ||
             severity === severityFilter;
 
-        const matchesSearch =
-            eventName.includes(search.toLowerCase()) ||
-            ip.includes(search.toLowerCase());
+        const searchTerm = search.toLowerCase();
 
-        return matchesSeverity && matchesSearch;
+        const matchesSearch =
+            eventName.includes(searchTerm) ||
+            ip.includes(searchTerm);
+
+        const eventDate = new Date(event.timestamp);
+
+        const validDate = !Number.isNaN(eventDate.getTime());
+
+        const localDate = validDate
+            ? [
+                eventDate.getFullYear(),
+                String(eventDate.getMonth() + 1).padStart(2, '0'),
+                String(eventDate.getDate()).padStart(2, '0')
+            ].join('-')
+            : '';
+
+        const matchesDateFrom =
+            !dateFrom || (validDate && localDate >= dateFrom);
+
+        const matchesDateTo =
+            !dateTo || (validDate && localDate <= dateTo);
+
+        return (
+            matchesSeverity &&
+            matchesSearch &&
+            matchesDateFrom &&
+            matchesDateTo
+        );
     });
 
     return (
@@ -57,6 +84,37 @@ function EventsTable({ events = [] }) {
                     <option value="HIGH">Alta</option>
                     <option value="CRITICAL">Crítica</option>
                 </select>
+
+                <label>
+                    Desde:
+                    <input
+                        type="date"
+                        value={dateFrom}
+                        onChange={e => setDateFrom(e.target.value)}
+                    />
+                </label>
+
+                <label>
+                    Hasta:
+                    <input
+                        type="date"
+                        value={dateTo}
+                        min={dateFrom || undefined}
+                        onChange={e => setDateTo(e.target.value)}
+                    />
+                </label>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        setSearch('');
+                        setSeverityFilter('ALL');
+                        setDateFrom('');
+                        setDateTo('');
+                    }}
+                >
+                    Limpiar filtros
+                </button>
             </div>
 
             <div className="table-wrapper">

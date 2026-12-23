@@ -5,6 +5,7 @@ import time
 import joblib
 import numpy as np
 import uuid
+import pandas as pd
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,14 @@ UMBRAL_FALLOS = 3
 VENTANA_SEGUNDOS = 60
 TIEMPO_APRENDIZAJE = 1800
 MINIMO_MUESTRAS = 30
+
+IA_MINIMO_EVENTOS = 5
+IA_MINIMO_FALLOS = 2
+IA_MINIMO_ERRORES_4XX = 2
+IA_MODO_SIMULACION = True
+ENTRENAMIENTO_EXCLUIR_FALLOS = True
+ENTRENAMIENTO_EXCLUIR_4XX = True
+ENTRENAMIENTO_EXCLUIR_5XX = True
 # IPs de infraestructura excluidas de la deteccion IA
 IPS_INFRAESTRUCTURA = {
     "172.18.0.3",  # Victima
@@ -33,6 +42,7 @@ IPS_INFRAESTRUCTURA = {
 
 MODEL_DIR = Path("/usr/src/siem/models")
 MODEL_FILE = MODEL_DIR / "isolation_forest.joblib"
+TRAINING_DATA_FILE = MODEL_DIR / "muestras_entrenamiento.csv"
 
 # =====================================================
 # ESTADO
@@ -167,6 +177,24 @@ def entrenar_modelo():
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
+# Guardar las muestras originales del entrenamiento
+
+
+    columnas = [
+        "total",
+        "fallos",
+        "errores_4xx",
+        "errores_5xx",
+        "endpoints",
+        "usuarios",
+        "tiempo_medio",
+        "metodos"
+    ]
+
+    df = pd.DataFrame(X, columns=columnas)
+    df.to_csv(TRAINING_DATA_FILE, index=False)
+
+    # Guardar modelo
     joblib.dump(modelo, MODEL_FILE)
 
     modo_aprendizaje = False
@@ -179,10 +207,40 @@ def entrenar_modelo():
 
     return True
 
+def evaluar_modelo(muestras):
 
+    if modelo is None:
+        print("[EVALUACION] No hay modelo cargado.")
+        return
+
+    if not muestras:
+        print("[EVALUACION] No hay muestras para evaluar.")
+        return
+
+    X = np.array(muestras, dtype=float)
+
+    predicciones = modelo.predict(X)
+
+    normales = int(np.sum(predicciones == 1))
+    anomalias = int(np.sum(predicciones == -1))
+    total = len(predicciones)
+
+    porcentaje_anomalias = (anomalias / total) * 100
+
+    print("\n======================================")
+    print("[EVALUACION] RESULTADOS DEL MODELO")
+    print(f"[EVALUACION] Total de muestras: {total}")
+    print(f"[EVALUACION] Normales: {normales}")
+    print(f"[EVALUACION] Anomalias: {anomalias}")
+    print(
+        f"[EVALUACION] Porcentaje de anomalias: "
+        f"{porcentaje_anomalias:.2f}%"
+    )
+    print("======================================\n")
 # =====================================================
 # DETECCIÓN DE ANOMALÍAS
 # =====================================================
+
 
 
 def detectar_anomalias(ip, eventos):
@@ -207,16 +265,98 @@ def detectar_anomalias(ip, eventos):
         print(f"Fallos de login: {caracteristicas[1]}")
         print(f"Errores HTTP 4xx: {caracteristicas[2]}")
         print(f"Errores HTTP 5xx: {caracteristicas[3]}")
-        print(f"Endpoints diferentes: {caracteristicas[4]}")
-        print(f"Usuarios diferentes: {caracteristicas[5]}")
-        print(f"Tiempo medio de respuesta: {caracteristicas[6]:.2f} ms")
-        print(f"Metodos HTTP diferentes: {caracteristicas[7]}")
         print("=" * 55 + "\n")
 
+        # Registrar siempre la alerta, aunque no se bloquee.
         registrar_alerta_ia(ip, puntuacion, caracteristicas)
 
-    else:
+        # Protección de infraestructura.
+        if ip in IPS_INFRAESTRUCTURA:
+            print(f"[SOAR IA] Respuesta cancelada: IP de infraestructura {ip}")
+            registrar_evento_soar(
+                ip,
+                "block_ip",
+                "skipped",
+                "infrastructure_ip",
+                puntuacion
+            )
+            return
 
+        # Evitar bloqueos repetidos.
+        if ip in ips_bloqueadas:
+            print(f"[SOAR IA] IP ya bloqueada: {ip}")
+            registrar_evento_soar(
+                ip,
+                "block_ip",
+                "skipped",
+                "already_blocked",
+                puntuacion
+            )
+            return
+
+        # Evaluar evidencias adicionales.
+        cumple_condiciones = (
+            caracteristicas[0] >= IA_MINIMO_EVENTOS
+            and caracteristicas[1] >= IA_MINIMO_FALLOS
+            and caracteristicas[2] >= IA_MINIMO_ERRORES_4XX
+        )
+
+        if not cumple_condiciones:
+            print(
+                f"[SOAR IA] Sin bloqueo: evidencias insuficientes "
+                f"| Eventos: {caracteristicas[0]} "
+                f"| Fallos: {caracteristicas[1]} "
+                f"| HTTP 4xx: {caracteristicas[2]}"
+            )
+
+            registrar_evento_soar(
+                ip,
+                "block_ip",
+                "rejected",
+                "insufficient_evidence",
+                puntuacion
+            )
+            return
+
+        print(f"[SOAR IA] Evidencias suficientes para evaluar bloqueo: {ip}")
+
+        if IA_MODO_SIMULACION:
+            print(
+                f"[SOAR IA] SIMULACION: se bloquearia la IP {ip}"
+            )
+
+            registrar_evento_soar(
+                ip,
+                "block_ip",
+                "simulated",
+                "evidence_thresholds_met",
+                puntuacion
+            )
+            return
+
+        if bloquear_ip_atacante(ip):
+            ips_bloqueadas.add(ip)
+            print(f"[SOAR IA] Respuesta automática ejecutada: {ip}")
+
+            registrar_evento_soar(
+                ip,
+                "block_ip",
+                "executed",
+                "anomaly_and_thresholds_met",
+                puntuacion
+            )
+        else:
+            print(f"[SOAR IA] No se pudo bloquear la IP: {ip}")
+
+            registrar_evento_soar(
+                ip,
+                "block_ip",
+                "failed",
+                "webhook_error",
+                puntuacion
+            )
+
+    else:
         print(
             f"[IA] Comportamiento normal | "
             f"IP: {ip} | "
@@ -250,6 +390,24 @@ def registrar_alerta_ia(ip, puntuacion, caracteristicas):
 
     with open(LOG_FILE, "a", encoding="utf-8") as file:
         file.write(json.dumps(alerta) + "\n")
+
+
+def registrar_evento_soar(ip, accion, resultado, motivo, puntuacion=None):
+    evento = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "event_id": str(uuid.uuid4()),
+        "event": "soar_response",
+        "source_ip": ip,
+        "event_severity": "medium",
+        "action": accion,
+        "result": resultado,
+        "reason": motivo,
+        "detection_method": "Isolation Forest",
+        "score": float(puntuacion) if puntuacion is not None else None
+    }
+
+    with open(LOG_FILE, "a", encoding="utf-8") as file:
+        file.write(json.dumps(evento) + "\n")
 
 # =====================================================
 # PROCESAMIENTO DE EVENTOS
@@ -293,9 +451,14 @@ def procesar_evento(evento):
 
         intentos_fallidos[ip] = 0
 
-    # No utilizar eventos administrativos o bloqueados
+    # No utilizar eventos administrativos, bloqueados o alertas IA
     # para aprender el comportamiento normal.
-    if evento.get("event") in ("ip_blocked", "blocked_request"):
+    if evento.get("event") in (
+    "ip_blocked",
+    "blocked_request",
+    "ai_anomaly",
+    "soar_response"
+    ):
         return
 
     eventos_por_ip[ip].append(evento)
@@ -319,7 +482,7 @@ def procesar_ventanas():
         if not eventos:
             continue
 
-    # Excluir infraestructura de la deteccion IA
+        # Excluir infraestructura de la deteccion IA
         if ip in IPS_INFRAESTRUCTURA:
             print(f"[IA] IP de infraestructura excluida: {ip}")
             eventos_por_ip[ip].clear()
@@ -329,22 +492,45 @@ def procesar_ventanas():
 
         if modo_aprendizaje:
 
-            muestras_entrenamiento.append(caracteristicas)
+            excluir_muestra = False
 
-            print(
-                f"[IA] Aprendiendo: {ip} | "
-                f"Eventos: {len(eventos)} | "
-                f"Muestras: {len(muestras_entrenamiento)}"
-            )
+            if ENTRENAMIENTO_EXCLUIR_FALLOS and caracteristicas[1] > 0:
+                excluir_muestra = True
+
+            if ENTRENAMIENTO_EXCLUIR_4XX and caracteristicas[2] > 0:
+                excluir_muestra = True
+
+            if ENTRENAMIENTO_EXCLUIR_5XX and caracteristicas[3] > 0:
+                excluir_muestra = True
+
+            if excluir_muestra:
+                print(
+                    f"[IA] Muestra excluida del entrenamiento | "
+                    f"IP: {ip} | "
+                    f"Fallos: {caracteristicas[1]} | "
+                    f"HTTP 4xx: {caracteristicas[2]} | "
+                    f"HTTP 5xx: {caracteristicas[3]}"
+                )
+
+            else:
+                muestras_entrenamiento.append(caracteristicas)
+
+                print(
+                    f"[IA] Aprendiendo: {ip} | "
+                    f"Eventos: {len(eventos)} | "
+                    f"Muestras: {len(muestras_entrenamiento)}"
+                )
+
+                if len(muestras_entrenamiento) >= MINIMO_MUESTRAS:
+                    entrenar_modelo()
 
         else:
-
             detectar_anomalias(ip, eventos)
 
+        # Limpiar eventos despues de procesar cada IP
         eventos_por_ip[ip].clear()
 
     ultima_ventana = ahora
-
 
 # =====================================================
 # INICIO DEL SIEM

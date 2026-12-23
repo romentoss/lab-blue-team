@@ -3,3 +3,14 @@ app/logs/*.log
 .env
 __pycache__/
 *.pyc
+# Modelos y datasets locales de ML
+siem/models/*.joblib
+siem/models/*.csv
+
+# Copias de seguridad y experimentos
+siem/detector_backup.py
+siem/entrenar_experimental.py
+siem/comparar_modelos.py
+siem/evaluar_modelo.py
+siem/evaluacion_datos.py
+siem/recolectar_muestras.py
