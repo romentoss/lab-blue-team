@@ -1,77 +1,407 @@
-import time
-import json
+
 import os
-import urllib.request
+import json
+import time
+import joblib
+import numpy as np
+import uuid
+
+from datetime import datetime, timezone
+from pathlib import Path
+from collections import defaultdict
+from sklearn.ensemble import IsolationForest
+
+# =====================================================
+# CONFIGURACIÓN
+# =====================================================
 
 LOG_FILE = "/logs/security.log"
 SOAR_WEBHOOK_URL = "http://victima:3000/admin/block-ip"
 SOAR_TOKEN = os.environ["SOAR_TOKEN"]
+
 UMBRAL_FALLOS = 3
 
-intentos_fallidos = {}
+VENTANA_SEGUNDOS = 60
+TIEMPO_APRENDIZAJE = 1800
+MINIMO_MUESTRAS = 30
+
+MODEL_DIR = Path("/usr/src/siem/models")
+MODEL_FILE = MODEL_DIR / "isolation_forest.joblib"
+
+# =====================================================
+# ESTADO
+# =====================================================
+
+intentos_fallidos = defaultdict(int)
 ips_bloqueadas = set()
 
+eventos_por_ip = defaultdict(list)
+muestras_entrenamiento = []
+
+modelo = None
+modo_aprendizaje = True
+inicio = time.time()
+ultima_ventana = time.time()
+ultimo_aviso_entrenamiento = 0
+
+# =====================================================
+# SOAR
+# =====================================================
+
 def bloquear_ip_atacante(ip):
+    import urllib.request
+
     try:
         datos = json.dumps({"ip": ip}).encode("utf-8")
+
         req = urllib.request.Request(
             SOAR_WEBHOOK_URL,
             data=datos,
             headers={
-                    "Content-Type": "application/json",
-                    "x-soar-token": SOAR_TOKEN
-                    },
+                "Content-Type": "application/json",
+                "x-soar-token": SOAR_TOKEN
+            },
             method="POST"
         )
+
         with urllib.request.urlopen(req, timeout=2) as resp:
             if resp.status == 200:
-                print(f"🛡️ [ACCIÓN SOAR] Orden de bloqueo ejecutada con éxito contra {ip}")
-    except Exception as e:
-        print(f"[ERROR SOAR] No se pudo bloquear la IP {ip}: {e}")
+                print(f"[SOAR] IP bloqueada: {ip}")
+                return True
 
-print("[*] SIEM + SOAR en Python iniciado. Defensa activa activada...")
+    except Exception as e:
+        print(f"[ERROR SOAR] {e}")
+
+    return False
+
+
+# =====================================================
+# EXTRACCIÓN DE CARACTERÍSTICAS
+# =====================================================
+
+def extraer_caracteristicas(eventos):
+
+    total = len(eventos)
+
+    fallos = sum(
+        1 for e in eventos
+        if e.get("status") == "FAILED"
+    )
+
+    errores_4xx = sum(
+        1 for e in eventos
+        if 400 <= e.get("status_code", 0) < 500
+    )
+
+    errores_5xx = sum(
+        1 for e in eventos
+        if e.get("status_code", 0) >= 500
+    )
+
+    endpoints = len(set(
+        e.get("endpoint", "")
+        for e in eventos
+        if e.get("endpoint")
+    ))
+
+    usuarios = len(set(
+        e.get("username", "")
+        for e in eventos
+        if e.get("username") not in ("", "N/A", "unknown")
+    ))
+
+    tiempos = [
+        e.get("response_time_ms", 0)
+        for e in eventos
+        if isinstance(e.get("response_time_ms"), (int, float))
+    ]
+
+    tiempo_medio = (
+        float(np.mean(tiempos)) if tiempos else 0.0
+    )
+
+    metodos = len(set(
+        e.get("method", "")
+        for e in eventos
+        if e.get("method")
+    ))
+
+    return [
+        total,
+        fallos,
+        errores_4xx,
+        errores_5xx,
+        endpoints,
+        usuarios,
+        tiempo_medio,
+        metodos
+    ]
+
+
+# =====================================================
+# ENTRENAMIENTO
+# =====================================================
+
+def entrenar_modelo():
+
+    global modelo, modo_aprendizaje
+
+    if len(muestras_entrenamiento) < MINIMO_MUESTRAS:
+        return False
+
+    X = np.array(muestras_entrenamiento, dtype=float)
+
+    modelo = IsolationForest(
+        n_estimators=100,
+        contamination=0.05,
+        random_state=42
+    )
+
+    modelo.fit(X)
+
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    joblib.dump(modelo, MODEL_FILE)
+
+    modo_aprendizaje = False
+
+    print("\n======================================")
+    print("[IA] ISOLATION FOREST ENTRENADO")
+    print(f"[IA] Muestras: {len(X)}")
+    print(f"[IA] Modelo guardado en: {MODEL_FILE}")
+    print("======================================\n")
+
+    return True
+
+
+# =====================================================
+# DETECCIÓN DE ANOMALÍAS
+# =====================================================
+
+
+def detectar_anomalias(ip, eventos):
+
+    if modelo is None:
+        print("[IA] No hay modelo cargado.")
+        return
+
+    caracteristicas = extraer_caracteristicas(eventos)
+    X = np.array([caracteristicas], dtype=float)
+
+    prediccion = modelo.predict(X)[0]
+    puntuacion = modelo.decision_function(X)[0]
+
+    if prediccion == -1:
+
+        print("\n" + "=" * 55)
+        print("[ALERTA IA] COMPORTAMIENTO ANOMALO DETECTADO")
+        print(f"IP: {ip}")
+        print(f"Puntuacion: {puntuacion:.4f}")
+        print(f"Eventos: {caracteristicas[0]}")
+        print(f"Fallos de login: {caracteristicas[1]}")
+        print(f"Errores HTTP 4xx: {caracteristicas[2]}")
+        print(f"Errores HTTP 5xx: {caracteristicas[3]}")
+        print(f"Endpoints diferentes: {caracteristicas[4]}")
+        print("=" * 55 + "\n")
+
+        registrar_alerta_ia(ip, puntuacion, caracteristicas)
+
+    else:
+
+        print(
+            f"[IA] Comportamiento normal | "
+            f"IP: {ip} | "
+            f"Puntuacion: {puntuacion:.4f} | "
+            f"Eventos: {caracteristicas[0]}"
+        )
+
+
+
+def registrar_alerta_ia(ip, puntuacion, caracteristicas):
+    alerta = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "event_id": str(uuid.uuid4()),
+        "event": "ai_anomaly",
+        "source_ip": ip,
+        "event_severity": "high",
+        "status": "DETECTED",
+        "detection_method": "Isolation Forest",
+        "score": float(puntuacion),
+        "features": {
+            "total_events": int(caracteristicas[0]),
+            "failed_logins": int(caracteristicas[1]),
+            "http_4xx": int(caracteristicas[2]),
+            "http_5xx": int(caracteristicas[3]),
+            "different_endpoints": int(caracteristicas[4])
+        }
+    }
+
+    with open(LOG_FILE, "a", encoding="utf-8") as file:
+        file.write(json.dumps(alerta) + "\n")
+
+# =====================================================
+# PROCESAMIENTO DE EVENTOS
+# =====================================================
+
+def procesar_evento(evento):
+
+    ip = evento.get("source_ip")
+    status = evento.get("status")
+
+    if not ip or ip == "unknown":
+        return
+
+    # Eventos de autenticación
+    if status == "FAILED":
+
+        intentos_fallidos[ip] += 1
+
+        print(
+            f"[INFO] Fallo de login desde {ip} "
+            f"(Total: {intentos_fallidos[ip]})"
+        )
+
+        if (
+            intentos_fallidos[ip] >= UMBRAL_FALLOS
+            and ip not in ips_bloqueadas
+        ):
+
+            print(
+                f"[ALERTA] Fuerza bruta detectada desde {ip}"
+            )
+
+            if bloquear_ip_atacante(ip):
+                ips_bloqueadas.add(ip)
+
+    elif status == "BLOCKED":
+
+        print(f"[WAF] Petición bloqueada desde {ip}")
+
+    elif status == "SUCCESS":
+
+        intentos_fallidos[ip] = 0
+
+    # No utilizar eventos administrativos o bloqueados
+    # para aprender el comportamiento normal.
+    if evento.get("event") in ("ip_blocked", "blocked_request"):
+        return
+
+    eventos_por_ip[ip].append(evento)
+
+
+# =====================================================
+# CIERRE DE VENTANAS
+# =====================================================
+
+def procesar_ventanas():
+
+    global ultima_ventana
+
+    ahora = time.time()
+
+    if ahora - ultima_ventana < VENTANA_SEGUNDOS:
+        return
+
+    for ip, eventos in list(eventos_por_ip.items()):
+
+        if not eventos:
+            continue
+
+        caracteristicas = extraer_caracteristicas(eventos)
+
+        if modo_aprendizaje:
+
+            muestras_entrenamiento.append(caracteristicas)
+
+            print(
+                f"[IA] Aprendiendo: {ip} | "
+                f"Eventos: {len(eventos)} | "
+                f"Muestras: {len(muestras_entrenamiento)}"
+            )
+
+        else:
+
+            detectar_anomalias(ip, eventos)
+
+        eventos_por_ip[ip].clear()
+
+    ultima_ventana = ahora
+
+
+# =====================================================
+# INICIO DEL SIEM
+# =====================================================
+
+print("======================================")
+print(" SIEM + SOAR + ISOLATION FOREST")
+print("======================================")
+
+# Cargar modelo existente si está disponible
+if MODEL_FILE.exists():
+
+    try:
+        modelo = joblib.load(MODEL_FILE)
+        modo_aprendizaje = False
+
+        print("[IA] Modelo existente cargado correctamente.")
+        print("[IA] Modo deteccion activado.")
+
+    except Exception as e:
+
+        modelo = None
+        modo_aprendizaje = True
+
+        print(f"[IA] Error cargando modelo: {e}")
+        print("[IA] Se iniciara un nuevo aprendizaje.")
+
+else:
+
+    modelo = None
+    modo_aprendizaje = True
+
+    print("[IA] No existe un modelo guardado.")
+    print("[IA] Nuevo aprendizaje iniciado.")
+
 
 while not os.path.exists(LOG_FILE):
     time.sleep(1)
 
-with open(LOG_FILE, "r") as f:
+with open(LOG_FILE, "r", encoding="utf-8") as f:
+
     f.seek(0, 2)
-    
+
     while True:
+
         linea = f.readline()
+
         if not linea:
+
+            procesar_ventanas()
+
+            if (modo_aprendizaje and time.time() - inicio >= TIEMPO_APRENDIZAJE):
+
+                if len(muestras_entrenamiento) >= MINIMO_MUESTRAS:
+
+                    entrenar_modelo()
+
+                elif time.time() - ultimo_aviso_entrenamiento >= 60:
+
+                    print(
+                        f"[IA] Recopilando muestras: "
+                        f"{len(muestras_entrenamiento)}/{MINIMO_MUESTRAS}"
+                    )
+
+                    ultimo_aviso_entrenamiento = time.time()
+
             time.sleep(0.05)
             continue
-            
+
         try:
+
             evento = json.loads(linea.strip())
-            ip = evento.get("source_ip")
-            status = evento.get("status")
-            user = evento.get("username")
 
-            if status == "FAILED":
-                intentos_fallidos[ip] = intentos_fallidos.get(ip, 0) + 1
-                print(f"[INFO] Fallo de login desde {ip} (Total: {intentos_fallidos[ip]})")
-
-                if intentos_fallidos[ip] >= UMBRAL_FALLOS and ip not in ips_bloqueadas:
-                    print("\n" + "="*50)
-                    print(f"🚨 [ALERTA CRÍTICA - FUERZA BRUTA DETECTADA] 🚨")
-                    print(f"IP Atacante: {ip} | Ejecutando contención automática...")
-                    print("="*50)
-                    resultado = bloquear_ip_atacante(ip)
-
-                    if resultado:
-                        ips_bloqueadas.add(ip)
-                    ips_bloqueadas.add(ip)
-
-            elif status == "BLOCKED":
-                print(f"⛔ [WAF] Petición rechazada desde IP bloqueada: {ip}")
-
-            elif status == "SUCCESS":
-                if ip in ips_bloqueadas:
-                    print(f"💀 [BRECHA] La IP {ip} logró entrar antes del bloqueo!")
-                else:
-                    intentos_fallidos[ip] = 0
+            procesar_evento(evento)
 
         except json.JSONDecodeError:
-            pass
+
+            print("[WARN] Línea JSON inválida ignorada.")

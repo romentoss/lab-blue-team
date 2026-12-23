@@ -15,7 +15,6 @@ services:
     init: true
     networks:
       - red-laboratorio
-    
 
   atacante:
     image: alpine:latest
@@ -33,7 +32,7 @@ services:
     working_dir: /usr/src/siem
     volumes:
       - ./siem:/usr/src/siem
-      - ./app/logs:/logs:ro
+      - ./app/logs:/logs
     environment:
       SOAR_TOKEN: ${SOAR_TOKEN}
     command: python -u detector.py
@@ -41,6 +40,21 @@ services:
     init: true
     depends_on:
       - victima
+    networks:
+      - red-laboratorio
+
+  api:
+    image: node:20-alpine
+    container_name: blue-team-api
+    working_dir: /usr/src/api
+    volumes:
+      - ./api:/usr/src/api
+      - ./app/logs:/logs:ro
+    ports:
+      - "127.0.0.1:3001:3001"
+    command: sh -c "npm install && node server.js"
+    restart: unless-stopped
+    init: true
     networks:
       - red-laboratorio
 
