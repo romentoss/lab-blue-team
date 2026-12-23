@@ -1,21 +1,21 @@
 # 🛡️ Blue Team & SOAR Lab en Docker
 
-Laboratorio de ciberseguridad defensiva (Blue Team) diseñado para practicar la detección de amenazas, el análisis de telemetría y la respuesta automatizada a incidentes (SOAR), utilizando **Docker, Node.js, Python y React**.
+Laboratorio de ciberseguridad defensiva (Blue Team) diseñado para practicar la detección de amenazas, el análisis de telemetría y la respuesta automatizada a incidentes (SOAR), utilizando **Docker, Node.js, Python, Scikit-learn y React**.
 
-El proyecto simula un pequeño entorno SOC (*Security Operations Center*) que permite generar actividad sospechosa, analizar eventos de seguridad, detectar anomalías mediante Machine Learning y visualizar alertas desde un dashboard.
+El proyecto simula un pequeño entorno SOC (*Security Operations Center*) que permite generar actividad sospechosa, analizar eventos de seguridad, detectar anomalías mediante Machine Learning y visualizar alertas y respuestas desde un dashboard.
 
-## 🏗️ Arquitectura del Laboratorio
+## 🏗️ Arquitectura del laboratorio
 
-El entorno despliega una red aislada en Docker con los siguientes servicios:
+El entorno despliega una red aislada mediante Docker Compose con los siguientes servicios:
 
-1. **🖥️ Víctima (`Node.js` / Express):** Aplicación web que genera registros de auditoría estructurados en formato `JSON` (`security.log`).
-2. **⚔️ Atacante (`Alpine Linux`):** Contenedor aislado utilizado para simular actividad maliciosa, como ataques de fuerza bruta (*Brute Force*).
-3. **🔍 Motor SIEM (`Python`):** Monitoriza los logs en tiempo real y aplica reglas de detección y correlación para identificar patrones sospechosos.
-4. **🧠 Motor de IA (`Scikit-learn`):** Utiliza el algoritmo **Isolation Forest** para detectar anomalías basadas en el comportamiento de las solicitudes.
-5. **🤖 Respuesta SOAR (`Python` + `Node.js`):** Automatiza acciones de respuesta, incluyendo el bloqueo de IP tras superar determinados umbrales de detección.
-6. **🛡️ WAF (`Node.js` / Express):** Intercepta solicitudes procedentes de direcciones IP bloqueadas.
-7. **🔌 API REST (`Node.js` / Express):** Expone los eventos de seguridad para su consulta desde el dashboard.
-8. **📊 Dashboard (`React` / `Vite`):** Interfaz visual para consultar estadísticas, eventos y alertas de seguridad.
+1. **🖥️ Víctima (`Node.js / Express`):** Aplicación web que genera registros de auditoría estructurados en formato JSON (`security.log`).
+2. **⚔️ Atacante (`Alpine Linux`):** Contenedor utilizado para simular actividad sospechosa y realizar pruebas controladas.
+3. **🔍 Motor SIEM (`Python`):** Monitoriza los logs en tiempo real y aplica reglas de detección y correlación.
+4. **🧠 Motor de IA (`Scikit-learn`):** Utiliza Isolation Forest para identificar comportamientos anómalos.
+5. **🤖 Respuesta SOAR (`Python + Node.js`):** Automatiza acciones de respuesta, incluyendo el bloqueo de direcciones IP.
+6. **🛡️ WAF (`Node.js / Express`):** Intercepta solicitudes procedentes de direcciones IP bloqueadas.
+7. **🔌 API REST (`Node.js / Express`):** Expone eventos de seguridad y funcionalidades de gestión del WAF.
+8. **📊 Dashboard (`React / Vite`):** Permite visualizar eventos, estadísticas, alertas de IA y gestionar direcciones IP bloqueadas.
 
 ## ⚙️ Tecnologías utilizadas
 
@@ -26,7 +26,8 @@ El entorno despliega una red aislada en Docker con los siguientes servicios:
 - 📈 NumPy y Pandas
 - ⚛️ React y Vite
 - 🔌 API REST
-- 📄 Logs estructurados en JSON
+- 📄 Logs estructurados JSON
+- 💾 Persistencia mediante archivos JSON
 
 ## 🚀 Cómo levantar el entorno
 
@@ -45,7 +46,7 @@ Crear un archivo `.env` en la raíz del proyecto:
 SOAR_TOKEN=CAMBIAR_POR_UN_TOKEN_SEGURO
 ```
 
-⚠️ **Importante:** No subir nunca el archivo `.env` a GitHub.
+⚠️ **Importante:** Utilizar un token seguro y no subir nunca el archivo `.env` a GitHub.
 
 ### 3. Levantar los contenedores
 
@@ -96,49 +97,106 @@ npm run dev
 - Registro de intentos de autenticación.
 - Identificación de IP de origen.
 - Registro de códigos de respuesta HTTP.
+- Medición del tiempo de respuesta.
 - Generación de logs estructurados en JSON.
+- Monitorización de eventos mediante lectura continua de los logs.
 
 ### 🔎 Detección SIEM
 
 - Monitorización de logs en tiempo real.
 - Detección de múltiples intentos de autenticación fallidos.
 - Análisis de eventos mediante ventanas temporales.
+- Correlación de eventos por dirección IP.
 - Generación de alertas de seguridad.
+- Exclusión de eventos de respuesta para evitar bucles de procesamiento.
 
 ### 🧠 Detección de anomalías mediante IA
 
 Implementación de un modelo **Isolation Forest** para identificar comportamientos diferentes al tráfico habitual.
 
-Características analizadas:
+El modelo analiza ocho características:
 
 - Número total de eventos.
 - Intentos de autenticación fallidos.
 - Respuestas HTTP 4xx.
 - Respuestas HTTP 5xx.
 - Número de endpoints diferentes.
+- Número de usuarios diferentes.
+- Tiempo medio de respuesta.
+- Número de métodos HTTP diferentes.
+
+Características adicionales:
+
+- Entrenamiento inicial mediante muestras de actividad.
+- Persistencia del modelo entrenado.
+- Detección de anomalías por dirección IP.
+- Registro de alertas generadas por IA.
+- Exclusión de direcciones IP de infraestructura para reducir falsos positivos.
+
+El modelo utiliza `IsolationForest` de Scikit-learn.
+
+**Nota:** El modelo está diseñado para experimentación y aprendizaje. Su precisión depende de la calidad y cantidad de muestras utilizadas durante el entrenamiento.
 
 ### 🤖 Respuesta automatizada SOAR
 
 - Comunicación entre el SIEM y la aplicación víctima.
-- Bloqueo de IP mediante webhook protegido por token.
+- Webhook protegido mediante token.
+- Bloqueo automático de IP tras alcanzar tres intentos fallidos de autenticación.
 - Registro de acciones de bloqueo.
 - Generación de eventos de respuesta en los logs.
+- Integración con el sistema WAF.
 
-ℹ️ Actualmente, el bloqueo automático está asociado a reglas de detección de autenticación. La respuesta automática ante anomalías detectadas por IA está pendiente de integración.
+La respuesta automática basada en anomalías detectadas exclusivamente por IA está pendiente de integración.
 
-### 🛡️ WAF
+### 🛡️ WAF y gestión de direcciones IP
 
 - Identificación de solicitudes procedentes de IP bloqueadas.
-- Intercepción de peticiones.
-- Registro de solicitudes bloqueadas.
+- Intercepción de peticiones HTTP.
+- Respuesta HTTP 403 para solicitudes bloqueadas.
+- Registro de solicitudes rechazadas.
+- Persistencia de direcciones IP bloqueadas mediante JSON.
+- Recuperación de las IP bloqueadas al reiniciar el servicio.
+- Desbloqueo manual de direcciones IP desde el dashboard.
 
 ### 📊 Dashboard de seguridad
 
+Desarrollado con React y Vite.
+
+Incluye:
+
 - Visualización de estadísticas de seguridad.
-- Tabla de eventos.
+- Panel de monitorización de eventos SIEM.
+- Tabla de eventos de seguridad.
+- Búsqueda por dirección IP y tipo de evento.
+- Filtros por nivel de severidad.
 - Gráficos de actividad.
 - Visualización de alertas de IA.
+- Panel SOAR con estadísticas e historial de bloqueos.
+- Panel de administración WAF.
+- Historial de solicitudes bloqueadas.
+- Listado de direcciones IP actualmente bloqueadas.
+- Desbloqueo manual de IP.
 - Actualización periódica de los datos.
+
+## 🧪 Pruebas realizadas
+
+Se han realizado pruebas funcionales para verificar el comportamiento de los diferentes componentes:
+
+| Prueba | Resultado |
+|---|---|
+| Despliegue de servicios Docker | ✅ |
+| Generación de eventos de seguridad | ✅ |
+| Detección de tres fallos de login | ✅ |
+| Bloqueo automático mediante SOAR | ✅ |
+| Rechazo de solicitudes mediante WAF | ✅ |
+| Respuesta HTTP 403 para IP bloqueada | ✅ |
+| Desbloqueo manual desde dashboard | ✅ |
+| Persistencia de IP bloqueadas tras reinicio | ✅ |
+| Entrenamiento y carga de Isolation Forest | ✅ |
+| Análisis IA sobre tráfico del atacante | ✅ |
+| Exclusión de IP de infraestructura del análisis IA | ✅ |
+| Búsqueda por IP y tipo de evento | ✅ |
+| Filtrado por nivel de severidad | ✅ |
 
 ## 📂 Estructura del proyecto
 
@@ -146,7 +204,10 @@ Características analizadas:
 lab-blue-team/
 │
 ├── app/
+│   ├── data/
+│   │   └── blocked-ips.json
 │   ├── logs/
+│   │   └── security.log
 │   ├── index.js
 │   └── package.json
 │
@@ -172,6 +233,8 @@ lab-blue-team/
 └── .gitignore
 ```
 
+Los archivos de logs, datos generados y modelos pueden estar sujetos a las reglas de exclusión de `.gitignore`.
+
 ## 🎯 Objetivos de aprendizaje
 
 - Estructuración de logs de seguridad para ingesta en SIEM.
@@ -181,23 +244,39 @@ lab-blue-team/
 - Desarrollo de interfaces de monitorización con React.
 - Integración de servicios mediante API REST.
 - Administración de contenedores y redes Docker.
+- Implementación de persistencia para mecanismos de seguridad.
+- Diseño de un flujo básico de detección y respuesta ante incidentes.
 
 ## 🗺️ Roadmap del proyecto
+
+### Infraestructura y detección
 
 - [x] 🐳 Entorno Docker y red aislada.
 - [x] 🖥️ Aplicación víctima y generación de logs.
 - [x] 🔍 Detección SIEM basada en reglas.
-- [x] 🤖 Bloqueo de IP mediante SOAR.
 - [x] 🧠 Integración inicial de Isolation Forest.
 - [x] 🔌 API REST para consultar eventos.
-- [x] 📊 Dashboard inicial en React.
 - [x] 🚨 Visualización de alertas IA.
-- [ ] 📡 Panel independiente de monitorización SIEM.
-- [ ] 🤖 Panel de gestión SOAR.
-- [ ] 🛡️ Panel de administración WAF.
-- [ ] 🔎 Filtros avanzados de eventos.
+
+### Respuesta y protección
+
+- [x] 🤖 Bloqueo automático de IP mediante SOAR.
+- [x] 🛡️ Panel de administración WAF.
+- [x] 🔓 Gestión y desbloqueo manual de IP.
+- [x] 💾 Persistencia de IP bloqueadas.
+- [x] 🚫 Exclusión de IP de infraestructura del análisis IA.
 - [ ] 🔗 Integración de anomalías IA con respuesta SOAR.
-- [ ] 💾 Persistencia de IP bloqueadas.
+- [ ] 📋 Ampliación del historial de respuestas SOAR.
+
+### Dashboard y análisis
+
+- [x] 📡 Monitorización y visualización de eventos SIEM.
+- [x] 🤖 Panel SOAR con estadísticas e historial de bloqueos.
+- [x] 📊 Dashboard inicial en React.
+- [x] 🔎 Búsqueda de eventos por IP y tipo.
+- [x] 🎚️ Filtros por nivel de severidad.
+- [ ] 📅 Filtros temporales y por rango de fechas.
+- [ ] 📈 Evaluación y mejora del modelo de Machine Learning.
 
 ---
 
