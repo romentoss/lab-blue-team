@@ -12,7 +12,7 @@ El entorno despliega una red aislada mediante Docker Compose con los siguientes 
 2. **⚔️ Atacante (`Alpine Linux`):** Contenedor utilizado para simular actividad sospechosa y realizar pruebas controladas.
 3. **🔍 Motor SIEM (`Python`):** Monitoriza los logs en tiempo real y aplica reglas de detección y correlación.
 4. **🧠 Motor de IA (`Scikit-learn`):** Utiliza Isolation Forest para identificar comportamientos anómalos.
-5. **🤖 Respuesta SOAR (`Python + Node.js`):** Automatiza acciones de respuesta, incluyendo el bloqueo de direcciones IP.
+5. **🤖 Respuesta SOAR (`Python + Node.js`):** Automatiza acciones de respuesta y evalúa decisiones de contención basadas en reglas y anomalías.
 6. **🛡️ WAF (`Node.js / Express`):** Intercepta solicitudes procedentes de direcciones IP bloqueadas.
 7. **🔌 API REST (`Node.js / Express`):** Expone eventos de seguridad y funcionalidades de gestión del WAF.
 8. **📊 Dashboard (`React / Vite`):** Permite visualizar eventos, estadísticas, alertas de IA y gestionar direcciones IP bloqueadas.
@@ -46,7 +46,7 @@ Crear un archivo `.env` en la raíz del proyecto:
 SOAR_TOKEN=CAMBIAR_POR_UN_TOKEN_SEGURO
 ```
 
-⚠️ **Importante:** Utilizar un token seguro y no subir nunca el archivo `.env` a GitHub.
+Utilizar un token seguro y no subir nunca el archivo `.env` a GitHub.
 
 ### 3. Levantar los contenedores
 
@@ -68,13 +68,8 @@ docker compose logs -f siem
 
 ### 6. Consultar la API REST
 
-🩺 Estado de la API:
-
-`http://localhost:3001/api/health`
-
-📋 Eventos de seguridad:
-
-`http://localhost:3001/api/events`
+- Estado de la API: `http://localhost:3001/api/health`
+- Eventos de seguridad: `http://localhost:3001/api/events`
 
 ### 7. Iniciar el dashboard React
 
@@ -85,7 +80,7 @@ npm install
 npm run dev
 ```
 
-🌐 Abrir en el navegador:
+Abrir en el navegador:
 
 `http://localhost:5173`
 
@@ -99,7 +94,7 @@ npm run dev
 - Registro de códigos de respuesta HTTP.
 - Medición del tiempo de respuesta.
 - Generación de logs estructurados en JSON.
-- Monitorización de eventos mediante lectura continua de los logs.
+- Monitorización continua de eventos.
 
 ### 🔎 Detección SIEM
 
@@ -131,11 +126,10 @@ Características adicionales:
 - Persistencia del modelo entrenado.
 - Detección de anomalías por dirección IP.
 - Registro de alertas generadas por IA.
-- Exclusión de direcciones IP de infraestructura para reducir falsos positivos.
+- Exclusión de direcciones IP de infraestructura.
+- Evaluación experimental de modelos y escenarios de comportamiento.
 
-El modelo utiliza `IsolationForest` de Scikit-learn.
-
-**Nota:** El modelo está diseñado para experimentación y aprendizaje. Su precisión depende de la calidad y cantidad de muestras utilizadas durante el entrenamiento.
+**Nota:** El modelo está diseñado para experimentación y aprendizaje. Su rendimiento debe evaluarse con datasets representativos y etiquetas verificadas. La evaluación actual no permite afirmar una precisión suficiente para producción.
 
 ### 🤖 Respuesta automatizada SOAR
 
@@ -145,8 +139,11 @@ El modelo utiliza `IsolationForest` de Scikit-learn.
 - Registro de acciones de bloqueo.
 - Generación de eventos de respuesta en los logs.
 - Integración con el sistema WAF.
+- Evaluación de decisiones SOAR basadas en anomalías detectadas por IA.
+- Registro de decisiones, motivos, puntuaciones y resultados.
+- Modo de simulación para evaluar respuestas de IA sin ejecutar bloqueos automáticos.
 
-La respuesta automática basada en anomalías detectadas exclusivamente por IA está pendiente de integración.
+**Importante:** La respuesta tradicional basada en reglas está operativa. La respuesta basada en IA permanece en modo simulación y no debe considerarse un mecanismo de bloqueo autónomo validado.
 
 ### 🛡️ WAF y gestión de direcciones IP
 
@@ -156,6 +153,7 @@ La respuesta automática basada en anomalías detectadas exclusivamente por IA e
 - Registro de solicitudes rechazadas.
 - Persistencia de direcciones IP bloqueadas mediante JSON.
 - Recuperación de las IP bloqueadas al reiniciar el servicio.
+- Consulta de IP bloqueadas desde la API REST.
 - Desbloqueo manual de direcciones IP desde el dashboard.
 
 ### 📊 Dashboard de seguridad
@@ -169,9 +167,11 @@ Incluye:
 - Tabla de eventos de seguridad.
 - Búsqueda por dirección IP y tipo de evento.
 - Filtros por nivel de severidad.
+- Filtros temporales y por rango de fechas.
 - Gráficos de actividad.
 - Visualización de alertas de IA.
-- Panel SOAR con estadísticas e historial de bloqueos.
+- Panel SOAR con estadísticas e historial ampliado de respuestas.
+- Diferenciación entre respuestas simuladas, rechazadas, ejecutadas y fallidas.
 - Panel de administración WAF.
 - Historial de solicitudes bloqueadas.
 - Listado de direcciones IP actualmente bloqueadas.
@@ -187,16 +187,20 @@ Se han realizado pruebas funcionales para verificar el comportamiento de los dif
 | Despliegue de servicios Docker | ✅ |
 | Generación de eventos de seguridad | ✅ |
 | Detección de tres fallos de login | ✅ |
-| Bloqueo automático mediante SOAR | ✅ |
+| Bloqueo automático mediante SOAR tradicional | ✅ |
 | Rechazo de solicitudes mediante WAF | ✅ |
 | Respuesta HTTP 403 para IP bloqueada | ✅ |
 | Desbloqueo manual desde dashboard | ✅ |
 | Persistencia de IP bloqueadas tras reinicio | ✅ |
 | Entrenamiento y carga de Isolation Forest | ✅ |
-| Análisis IA sobre tráfico del atacante | ✅ |
+| Análisis IA sobre tráfico del laboratorio | ✅ |
 | Exclusión de IP de infraestructura del análisis IA | ✅ |
+| Integración de decisiones IA con SOAR en simulación | ✅ |
+| Historial ampliado de respuestas SOAR | ✅ |
 | Búsqueda por IP y tipo de evento | ✅ |
 | Filtrado por nivel de severidad | ✅ |
+| Filtros temporales y por rango de fechas | ✅ |
+| Evaluación ML con dataset representativo | ⏳ Pendiente |
 
 ## 📂 Estructura del proyecto
 
@@ -205,9 +209,7 @@ lab-blue-team/
 │
 ├── app/
 │   ├── data/
-│   │   └── blocked-ips.json
 │   ├── logs/
-│   │   └── security.log
 │   ├── index.js
 │   └── package.json
 │
@@ -230,10 +232,11 @@ lab-blue-team/
 │
 ├── docker-compose.yml
 ├── .env.example
-└── .gitignore
+├── .gitignore
+└── README.md
 ```
 
-Los archivos de logs, datos generados y modelos pueden estar sujetos a las reglas de exclusión de `.gitignore`.
+Los archivos de logs, credenciales, modelos locales y datasets experimentales se excluyen del repositorio mediante `.gitignore`, según la configuración del proyecto.
 
 ## 🎯 Objetivos de aprendizaje
 
@@ -260,23 +263,23 @@ Los archivos de logs, datos generados y modelos pueden estar sujetos a las regla
 
 ### Respuesta y protección
 
-- [x] 🤖 Bloqueo automático de IP mediante SOAR.
+- [x] 🤖 Bloqueo automático de IP mediante SOAR tradicional.
 - [x] 🛡️ Panel de administración WAF.
 - [x] 🔓 Gestión y desbloqueo manual de IP.
 - [x] 💾 Persistencia de IP bloqueadas.
 - [x] 🚫 Exclusión de IP de infraestructura del análisis IA.
-- [ ] 🔗 Integración de anomalías IA con respuesta SOAR.
-- [ ] 📋 Ampliación del historial de respuestas SOAR.
+- [x] 🔗 Integración de anomalías IA con respuesta SOAR en modo simulación.
+- [x] 📋 Ampliación del historial de respuestas SOAR.
 
 ### Dashboard y análisis
 
 - [x] 📡 Monitorización y visualización de eventos SIEM.
-- [x] 🤖 Panel SOAR con estadísticas e historial de bloqueos.
+- [x] 🤖 Panel SOAR con estadísticas e historial de respuestas.
 - [x] 📊 Dashboard inicial en React.
 - [x] 🔎 Búsqueda de eventos por IP y tipo.
 - [x] 🎚️ Filtros por nivel de severidad.
-- [ ] 📅 Filtros temporales y por rango de fechas.
-- [ ] 📈 Evaluación y mejora del modelo de Machine Learning.
+- [x] 📅 Filtros temporales y por rango de fechas.
+- [ ] 📈 Evaluación y mejora del modelo de Machine Learning con datos representativos.
 
 ---
 
