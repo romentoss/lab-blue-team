@@ -76,6 +76,7 @@ docker compose logs -f siem
 Desde la carpeta `frontend`:
 
 ```bash
+cd frontend
 npm install
 npm run dev
 ```
@@ -102,8 +103,12 @@ Abrir en el navegador:
 - Detección de múltiples intentos de autenticación fallidos.
 - Análisis de eventos mediante ventanas temporales.
 - Correlación de eventos por dirección IP.
+- **Correlación de fallos de autenticación por usuario entre diferentes direcciones IP.**
 - Generación de alertas de seguridad.
 - Exclusión de eventos de respuesta para evitar bucles de procesamiento.
+- Allowlist de direcciones IP de infraestructura para evitar bloqueos accidentales.
+
+La correlación por usuario permite identificar patrones de fuerza bruta incluso cuando los intentos fallidos proceden de diferentes direcciones IP.
 
 ### 🧠 Detección de anomalías mediante IA
 
@@ -129,21 +134,24 @@ Características adicionales:
 - Exclusión de direcciones IP de infraestructura.
 - Evaluación experimental de modelos y escenarios de comportamiento.
 
-**Nota:** El modelo está diseñado para experimentación y aprendizaje. Su rendimiento debe evaluarse con datasets representativos y etiquetas verificadas. La evaluación actual no permite afirmar una precisión suficiente para producción.
+**Nota:** El modelo está diseñado para experimentación y aprendizaje. Los resultados de la evaluación sintética no permiten afirmar que tenga un rendimiento suficiente para producción.
 
 ### 🤖 Respuesta automatizada SOAR
 
 - Comunicación entre el SIEM y la aplicación víctima.
 - Webhook protegido mediante token.
 - Bloqueo automático de IP tras alcanzar tres intentos fallidos de autenticación.
+- Integración con el sistema de detección SIEM.
 - Registro de acciones de bloqueo.
 - Generación de eventos de respuesta en los logs.
-- Integración con el sistema WAF.
+- Protección de direcciones IP de infraestructura.
+- Caducidad automática de bloqueos después de 15 minutos.
+- Desbloqueo manual de direcciones IP desde el dashboard.
 - Evaluación de decisiones SOAR basadas en anomalías detectadas por IA.
 - Registro de decisiones, motivos, puntuaciones y resultados.
 - Modo de simulación para evaluar respuestas de IA sin ejecutar bloqueos automáticos.
 
-**Importante:** La respuesta tradicional basada en reglas está operativa. La respuesta basada en IA permanece en modo simulación y no debe considerarse un mecanismo de bloqueo autónomo validado.
+**Importante:** La respuesta tradicional basada en reglas está implementada y probada. La respuesta basada en IA permanece en modo simulación y no debe considerarse un mecanismo de bloqueo autónomo validado.
 
 ### 🛡️ WAF y gestión de direcciones IP
 
@@ -153,6 +161,8 @@ Características adicionales:
 - Registro de solicitudes rechazadas.
 - Persistencia de direcciones IP bloqueadas mediante JSON.
 - Recuperación de las IP bloqueadas al reiniciar el servicio.
+- Caducidad automática de bloqueos después de 15 minutos.
+- Protección de direcciones IP internas.
 - Consulta de IP bloqueadas desde la API REST.
 - Desbloqueo manual de direcciones IP desde el dashboard.
 
@@ -165,12 +175,16 @@ Incluye:
 - Visualización de estadísticas de seguridad.
 - Panel de monitorización de eventos SIEM.
 - Tabla de eventos de seguridad.
-- Búsqueda por dirección IP y tipo de evento.
+- Búsqueda por dirección IP.
+- Búsqueda por usuario.
+- Búsqueda por tipo de evento.
+- Búsqueda por método de detección.
 - Filtros por nivel de severidad.
 - Filtros temporales y por rango de fechas.
 - Gráficos de actividad.
 - Visualización de alertas de IA.
 - Panel SOAR con estadísticas e historial ampliado de respuestas.
+- Visualización de alertas de fuerza bruta por usuario.
 - Diferenciación entre respuestas simuladas, rechazadas, ejecutadas y fallidas.
 - Panel de administración WAF.
 - Historial de solicitudes bloqueadas.
@@ -178,29 +192,75 @@ Incluye:
 - Desbloqueo manual de IP.
 - Actualización periódica de los datos.
 
+## 🧪 Evaluación experimental de Machine Learning
+
+Se ha desarrollado un procedimiento reproducible para comparar el modelo Isolation Forest actual con un modelo experimental.
+
+La evaluación utiliza:
+
+- 1.440 ventanas sintéticas.
+- Ventanas temporales de 60 segundos.
+- 360 ventanas normales.
+- 1.080 ventanas sospechosas.
+- Cuatro escenarios: normal, fuerza bruta, escaneo y errores de servidor.
+- Separación de entrenamiento y evaluación por `session_id`.
+
+### Resultados obtenidos
+
+| Métrica | Modelo actual | Modelo experimental |
+|---|---:|---:|
+| Accuracy | 70,8 % | 69,4 % |
+| Precision sospechosos | 70,8 % | 89,2 % |
+| Recall sospechosos | 100 % | 64,7 % |
+| F1 sospechosos | 82,9 % | 75,0 % |
+| Falsos positivos | 126 | 24 |
+| Falsos negativos | 0 | 108 |
+
+### Conclusiones
+
+El modelo actual clasifica todas las ventanas de evaluación como sospechosas, generando demasiados falsos positivos.
+
+El modelo experimental reduce los falsos positivos y consigue una mayor precisión en la clasificación de eventos sospechosos, pero deja escapar una parte importante de ellos.
+
+### Decisión técnica
+
+- Mantener el modelo actual sin modificaciones.
+- Conservar el modelo experimental como candidato.
+- Mantener activas las reglas tradicionales del SIEM.
+- Utilizar las detecciones ML como apoyo para generar alertas.
+- No activar bloqueos automáticos basados exclusivamente en Machine Learning.
+
+**Limitaciones:** La evaluación utiliza datos sintéticos y etiquetas definidas por escenario. Es una prueba experimental reproducible, no una validación independiente con tráfico real. Los resultados no deben extrapolarse a un entorno de producción.
+
+Para consultar el procedimiento y los resultados completos, revisar `EVALUACION_ML.md`.
+
 ## 🧪 Pruebas realizadas
 
-Se han realizado pruebas funcionales para verificar el comportamiento de los diferentes componentes:
+Se han realizado pruebas funcionales y experimentales para verificar el comportamiento de los diferentes componentes:
 
 | Prueba | Resultado |
 |---|---|
 | Despliegue de servicios Docker | ✅ |
 | Generación de eventos de seguridad | ✅ |
 | Detección de tres fallos de login | ✅ |
+| Correlación de fallos por usuario entre distintas IP | ✅ |
 | Bloqueo automático mediante SOAR tradicional | ✅ |
 | Rechazo de solicitudes mediante WAF | ✅ |
 | Respuesta HTTP 403 para IP bloqueada | ✅ |
+| Protección de IP de infraestructura | ✅ |
 | Desbloqueo manual desde dashboard | ✅ |
 | Persistencia de IP bloqueadas tras reinicio | ✅ |
+| Caducidad automática de bloqueos | ✅ |
 | Entrenamiento y carga de Isolation Forest | ✅ |
 | Análisis IA sobre tráfico del laboratorio | ✅ |
 | Exclusión de IP de infraestructura del análisis IA | ✅ |
 | Integración de decisiones IA con SOAR en simulación | ✅ |
 | Historial ampliado de respuestas SOAR | ✅ |
-| Búsqueda por IP y tipo de evento | ✅ |
+| Búsqueda por IP, usuario y tipo de evento | ✅ |
 | Filtrado por nivel de severidad | ✅ |
 | Filtros temporales y por rango de fechas | ✅ |
-| Evaluación ML con dataset representativo | ⏳ Pendiente |
+| Evaluación ML con dataset sintético reproducible | ✅ |
+| Validación independiente con tráfico real | ⏳ Pendiente |
 
 ## 📂 Estructura del proyecto
 
@@ -219,6 +279,7 @@ lab-blue-team/
 │
 ├── siem/
 │   ├── detector.py
+│   ├── evaluacion_ml_completa.py
 │   ├── requirements.txt
 │   ├── Dockerfile
 │   └── models/
@@ -233,6 +294,7 @@ lab-blue-team/
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
+├── EVALUACION_ML.md
 └── README.md
 ```
 
@@ -242,6 +304,7 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 
 - Estructuración de logs de seguridad para ingesta en SIEM.
 - Detección de amenazas mediante reglas de correlación.
+- Correlación de eventos por IP y usuario.
 - Aplicación de Machine Learning a la detección de anomalías.
 - Automatización de defensa activa y contención de incidentes.
 - Desarrollo de interfaces de monitorización con React.
@@ -260,6 +323,8 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 🧠 Integración inicial de Isolation Forest.
 - [x] 🔌 API REST para consultar eventos.
 - [x] 🚨 Visualización de alertas IA.
+- [x] 🔗 Correlación de eventos por IP y usuario.
+- [x] 🚫 Allowlist de infraestructura.
 
 ### Respuesta y protección
 
@@ -267,7 +332,8 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 🛡️ Panel de administración WAF.
 - [x] 🔓 Gestión y desbloqueo manual de IP.
 - [x] 💾 Persistencia de IP bloqueadas.
-- [x] 🚫 Exclusión de IP de infraestructura del análisis IA.
+- [x] ⏱️ Caducidad automática de bloqueos.
+- [x] 🚫 Protección de IP de infraestructura.
 - [x] 🔗 Integración de anomalías IA con respuesta SOAR en modo simulación.
 - [x] 📋 Ampliación del historial de respuestas SOAR.
 
@@ -276,10 +342,11 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 📡 Monitorización y visualización de eventos SIEM.
 - [x] 🤖 Panel SOAR con estadísticas e historial de respuestas.
 - [x] 📊 Dashboard inicial en React.
-- [x] 🔎 Búsqueda de eventos por IP y tipo.
+- [x] 🔎 Búsqueda de eventos por IP, usuario y tipo.
 - [x] 🎚️ Filtros por nivel de severidad.
 - [x] 📅 Filtros temporales y por rango de fechas.
-- [ ] 📈 Evaluación y mejora del modelo de Machine Learning con datos representativos.
+- [x] 🧪 Evaluación experimental comparativa de modelos ML.
+- [ ] 📈 Validación y mejora del modelo de Machine Learning con tráfico real independiente.
 
 ---
 
