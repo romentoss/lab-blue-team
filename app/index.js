@@ -34,29 +34,97 @@ if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
+
 // Cargar IP bloqueadas al iniciar
 let blockedIPs = new Set();
 
+// Fechas de expiración de cada IP
+const blockedIPsExpiry = new Map();
+
+// IPs protegidas: nunca permitir su bloqueo
+const IPS_PROTEGIDAS = new Set([
+    '172.18.0.1', // Gateway Docker
+    '172.18.0.3', // Victima
+    '172.18.0.5', // SIEM
+    '172.18.0.6'  // API
+]);
+
+// Caducidad automática de bloqueos: 15 minutos
+const BLOCK_DURATION_MS = 15 * 60 * 1000;
+
+// Guardar IP bloqueadas con fecha de expiración
+function saveBlockedIPs() {
+    const data = [...blockedIPs].map(ip => ({
+        ip,
+        expiresAt: blockedIPsExpiry.get(ip)
+    }));
+
+    fs.writeFileSync(
+        BLOCKED_IPS_FILE,
+        JSON.stringify(data, null, 2)
+    );
+}
+
+// Revisar bloqueos caducados cada 10 segundos
+setInterval(() => {
+    const now = Date.now();
+    let changed = false;
+
+    for (const [ip, expiresAt] of blockedIPsExpiry.entries()) {
+        if (now >= expiresAt) {
+            blockedIPs.delete(ip);
+            blockedIPsExpiry.delete(ip);
+            console.log(`[WAF] Bloqueo caducado: ${ip}`);
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        saveBlockedIPs();
+    }
+}, 10000);
+
+
+
+// Cargar bloqueos existentes
 try {
     if (fs.existsSync(BLOCKED_IPS_FILE)) {
-        const savedIPs = JSON.parse(
+        const savedData = JSON.parse(
             fs.readFileSync(BLOCKED_IPS_FILE, 'utf8')
         );
 
-        blockedIPs = new Set(savedIPs);
-        console.log(`[WAF] ${blockedIPs.size} IP bloqueadas recuperadas`);
+        if (Array.isArray(savedData)) {
+            savedData.forEach(item => {
+                // Compatibilidad con el formato antiguo: ["IP"]
+                const ip = typeof item === 'string' ? item : item.ip;
+
+                const expiresAt = typeof item === 'string'
+                    ? Date.now() + BLOCK_DURATION_MS
+                    : item.expiresAt;
+
+                if (
+                    ip &&
+                    net.isIP(ip) !== 0 &&
+                    !IPS_PROTEGIDAS.has(ip) &&
+                    Number.isFinite(expiresAt) &&
+                    expiresAt > Date.now()
+                ) {
+                    blockedIPs.add(ip);
+                    blockedIPsExpiry.set(ip, expiresAt);
+                }
+            });
+        }
     }
+
+    console.log(`[WAF] ${blockedIPs.size} IP bloqueadas recuperadas`);
+    saveBlockedIPs();
+
 } catch (error) {
-    console.error('[WAF] Error cargando IP bloqueadas:', error.message);
+    console.error('[WAF] Error cargando bloqueos:', error.message);
 }
 
-// Guardar IP bloqueadas
-function saveBlockedIPs() {
-    fs.writeFileSync(
-        BLOCKED_IPS_FILE,
-        JSON.stringify([...blockedIPs], null, 2)
-    );
-}
+
+
 
 // Normalizar IP
 function normalizeIP(ip) {
@@ -163,6 +231,12 @@ app.post('/admin/block-ip', (req, res) => {
         });
     }
 
+    if (IPS_PROTEGIDAS.has(ip)) {
+        return res.status(403).json({
+            message: 'No se permite bloquear una IP protegida'
+        });
+    }
+
     if (blockedIPs.has(ip)) {
         return res.status(200).json({
             message: 'La IP ya estaba bloqueada'
@@ -170,6 +244,13 @@ app.post('/admin/block-ip', (req, res) => {
     }
 
     blockedIPs.add(ip);
+
+    // Registrar caducidad de 15 minutos
+    blockedIPsExpiry.set(
+        ip,
+        Date.now() + BLOCK_DURATION_MS
+    );
+
     saveBlockedIPs();
 
     logSecurityEvent({
@@ -241,6 +322,7 @@ app.post('/admin/unblock-ip', (req, res) => {
     }
 
     blockedIPs.delete(ip);
+    blockedIPsExpiry.delete(ip);
     saveBlockedIPs();
 
     logSecurityEvent({

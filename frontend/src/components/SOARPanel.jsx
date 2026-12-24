@@ -19,6 +19,13 @@ function SOARPanel({ events = [] }) {
                 new Date(b.timestamp) - new Date(a.timestamp)
         );
 
+    const userBruteforceEvents = events
+        .filter(event => event.event === 'user_bruteforce_alert')
+        .sort(
+            (a, b) =>
+                new Date(b.timestamp) - new Date(a.timestamp)
+        );
+
     const blockedIPs = new Set(
         blockedEvents
             .map(event => event.source_ip)
@@ -280,6 +287,82 @@ function SOARPanel({ events = [] }) {
                             <tr>
                                 <td colSpan="6">
                                     No hay decisiones SOAR IA registradas.
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
+            </div>
+            <div className="panel-heading">
+                <h2>Alertas de fuerza bruta por usuario</h2>
+                <span>{userBruteforceEvents.length} alertas</span>
+            </div>
+
+            <div className="soar-stats">
+                <article className="soar-stat-card">
+                    <span>Alertas detectadas</span>
+                    <strong>{userBruteforceEvents.length}</strong>
+                </article>
+
+                <article className="soar-stat-card">
+                    <span>Usuarios afectados</span>
+                    <strong>
+                        {new Set(
+                            userBruteforceEvents.map(event => event.username)
+                        ).size}
+                    </strong>
+                </article>
+            </div>
+
+            <div className="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Usuario</th>
+                            <th>IP origen</th>
+                            <th>Intentos fallidos</th>
+                            <th>Ventana</th>
+                            <th>Método</th>
+                            <th>Severidad</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {userBruteforceEvents.length > 0 ? (
+                            userBruteforceEvents.map((event, index) => (
+                                <tr key={event.event_id || index}>
+                                    <td>
+                                        {event.timestamp
+                                            ? new Date(event.timestamp).toLocaleString()
+                                            : 'Sin fecha'}
+                                    </td>
+
+                                    <td>{event.username || 'Desconocido'}</td>
+
+                                    <td>{event.source_ip || 'Desconocida'}</td>
+
+                                    <td>{event.failed_attempts ?? 'N/A'}</td>
+
+                                    <td>
+                                        {event.window_seconds
+                                            ? `${event.window_seconds} segundos`
+                                            : 'N/A'}
+                                    </td>
+
+                                    <td>{event.detection_method || 'N/A'}</td>
+
+                                    <td>
+                                        <span className="severity high">
+                                            {(event.event_severity || 'HIGH').toUpperCase()}
+                                        </span>
+                                    </td>
+                                </tr>
+                            ))
+                        ) : (
+                            <tr>
+                                <td colSpan="7">
+                                    No hay alertas de fuerza bruta por usuario.
                                 </td>
                             </tr>
                         )}

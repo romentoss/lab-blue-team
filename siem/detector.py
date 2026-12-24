@@ -39,6 +39,10 @@ IPS_INFRAESTRUCTURA = {
     "172.18.0.5",  # SIEM
     "172.18.0.6"   # API
 }
+# IPs protegidas: nunca bloquear automaticamente
+IPS_ALLOWLIST = {
+    "172.18.0.1",  # Gateway Docker
+}
 
 MODEL_DIR = Path("/usr/src/siem/models")
 MODEL_FILE = MODEL_DIR / "isolation_forest.joblib"
@@ -48,8 +52,17 @@ TRAINING_DATA_FILE = MODEL_DIR / "muestras_entrenamiento.csv"
 # ESTADO
 # =====================================================
 
+# Contadores de seguridad
 intentos_fallidos = defaultdict(int)
 ips_bloqueadas = set()
+
+# Correlación de fallos por usuario
+fallos_por_usuario = defaultdict(list)
+
+UMBRAL_FALLOS_USUARIO = 3
+VENTANA_USUARIO_SEGUNDOS = 60
+COOLDOWN_ALERTA_USUARIO = 60
+ultima_alerta_usuario = {}
 
 eventos_por_ip = defaultdict(list)
 muestras_entrenamiento = []
@@ -63,6 +76,34 @@ ultimo_aviso_entrenamiento = 0
 # =====================================================
 # SOAR
 # =====================================================
+def ip_en_allowlist(ip):
+    return ip in IPS_ALLOWLIST or ip in IPS_INFRAESTRUCTURA
+
+def registrar_alerta_usuario(usuario, ip, total_fallos):
+    alerta = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "event_id": str(uuid.uuid4()),
+        "event": "user_bruteforce_alert",
+        "source_ip": ip,
+        "username": usuario,
+        "event_severity": "high",
+        "status": "DETECTED",
+        "detection_method": "User correlation",
+        "failed_attempts": total_fallos,
+        "window_seconds": VENTANA_USUARIO_SEGUNDOS
+    }
+
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as archivo:
+            archivo.write(json.dumps(alerta) + "\n")
+
+        print(
+            f"[SIEM] Alerta de fuerza bruta registrada "
+            f"para usuario {usuario}"
+        )
+
+    except Exception as error:
+        print(f"[ERROR] No se pudo registrar la alerta: {error}")
 
 def bloquear_ip_atacante(ip):
     import urllib.request
@@ -270,14 +311,15 @@ def detectar_anomalias(ip, eventos):
         # Registrar siempre la alerta, aunque no se bloquee.
         registrar_alerta_ia(ip, puntuacion, caracteristicas)
 
-        # Protección de infraestructura.
-        if ip in IPS_INFRAESTRUCTURA:
-            print(f"[SOAR IA] Respuesta cancelada: IP de infraestructura {ip}")
+       
+        # Protección de allowlist e infraestructura.
+        if ip_en_allowlist(ip):
+            print(f"[SOAR IA] Respuesta cancelada: IP protegida {ip}")
             registrar_evento_soar(
                 ip,
                 "block_ip",
                 "skipped",
-                "infrastructure_ip",
+                "protected_ip_allowlist",
                 puntuacion
             )
             return
@@ -415,6 +457,15 @@ def registrar_evento_soar(ip, accion, resultado, motivo, puntuacion=None):
 
 def procesar_evento(evento):
 
+    usuario = evento.get("username")
+
+    if not isinstance(usuario, str):
+        usuario = ""
+
+    usuario = usuario.strip()
+
+    usuario_valido = usuario not in ("", "N/A", "unknown", "SOAR")
+
     ip = evento.get("source_ip")
     status = evento.get("status")
 
@@ -422,23 +473,66 @@ def procesar_evento(evento):
         return
 
     # Eventos de autenticación
+        # Eventos de autenticación
     if status == "FAILED":
 
+        ahora = time.time()
+
+        # Correlación por IP
         intentos_fallidos[ip] += 1
 
         print(
             f"[INFO] Fallo de login desde {ip} "
-            f"(Total: {intentos_fallidos[ip]})"
+            f"(Total IP: {intentos_fallidos[ip]})"
         )
 
+        # Correlación por usuario
+        if usuario_valido:
+
+            fallos_por_usuario[usuario].append(ahora)
+
+            fallos_por_usuario[usuario] = [
+                t for t in fallos_por_usuario[usuario]
+                if ahora - t <= VENTANA_USUARIO_SEGUNDOS
+            ]
+
+            total_usuario = len(fallos_por_usuario[usuario])
+
+            print(
+                f"[INFO] Fallo de login del usuario {usuario} "
+                f"(Total usuario: {total_usuario})"
+            )
+
+            if total_usuario >= UMBRAL_FALLOS_USUARIO:
+
+                ultima_alerta = ultima_alerta_usuario.get(usuario, 0)
+
+                if ahora - ultima_alerta >= COOLDOWN_ALERTA_USUARIO:
+
+                    print(
+                        f"[ALERTA] Posible fuerza bruta contra "
+                        f"el usuario {usuario} desde {ip}"
+                    )
+
+                    registrar_alerta_usuario(
+                        usuario,
+                        ip,
+                        total_usuario
+                    )
+
+                    ultima_alerta_usuario[usuario] = ahora
+
+        # Mantener la regla tradicional por IP
         if (
             intentos_fallidos[ip] >= UMBRAL_FALLOS
             and ip not in ips_bloqueadas
         ):
 
-            print(
-                f"[ALERTA] Fuerza bruta detectada desde {ip}"
-            )
+            if ip_en_allowlist(ip):
+                print(f"[SOAR] Bloqueo cancelado: IP protegida {ip}")
+                return
+
+            print(f"[ALERTA] Fuerza bruta detectada desde {ip}")
 
             if bloquear_ip_atacante(ip):
                 ips_bloqueadas.add(ip)
@@ -451,13 +545,17 @@ def procesar_evento(evento):
 
         intentos_fallidos[ip] = 0
 
+        if usuario_valido:
+            fallos_por_usuario[usuario] = []
+
     # No utilizar eventos administrativos, bloqueados o alertas IA
     # para aprender el comportamiento normal.
     if evento.get("event") in (
     "ip_blocked",
     "blocked_request",
     "ai_anomaly",
-    "soar_response"
+    "soar_response",
+    "user_bruteforce_alert"
     ):
         return
 

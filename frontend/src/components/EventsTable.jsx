@@ -21,19 +21,22 @@ function EventsTable({ events = [] }) {
         ).toLowerCase();
 
         const ip = (event.source_ip || '').toLowerCase();
+        const username = (event.username || '').toLowerCase();
+        const method = (event.detection_method || '').toLowerCase();
+
+        const searchTerm = search.toLowerCase();
 
         const matchesSeverity =
             severityFilter === 'ALL' ||
             severity === severityFilter;
 
-        const searchTerm = search.toLowerCase();
-
         const matchesSearch =
             eventName.includes(searchTerm) ||
-            ip.includes(searchTerm);
+            ip.includes(searchTerm) ||
+            username.includes(searchTerm) ||
+            method.includes(searchTerm);
 
         const eventDate = new Date(event.timestamp);
-
         const validDate = !Number.isNaN(eventDate.getTime());
 
         const localDate = validDate
@@ -68,7 +71,7 @@ function EventsTable({ events = [] }) {
             <div className="events-filters">
                 <input
                     type="text"
-                    placeholder="Buscar por IP o tipo de evento..."
+                    placeholder="Buscar por IP, usuario, evento o método..."
                     value={search}
                     onChange={e => setSearch(e.target.value)}
                 />
@@ -123,7 +126,10 @@ function EventsTable({ events = [] }) {
                         <tr>
                             <th>Hora</th>
                             <th>IP origen</th>
+                            <th>Usuario</th>
                             <th>Evento</th>
+                            <th>Intentos</th>
+                            <th>Método</th>
                             <th>Clasificación</th>
                         </tr>
                     </thead>
@@ -150,7 +156,14 @@ function EventsTable({ events = [] }) {
                                     <tr key={event.event_id || index}>
                                         <td>{time}</td>
                                         <td>{event.source_ip || 'Desconocida'}</td>
+                                        <td>{event.username || 'N/A'}</td>
                                         <td>{eventName}</td>
+                                        <td>
+                                            {event.failed_attempts ?? 'N/A'}
+                                        </td>
+                                        <td>
+                                            {event.detection_method || 'N/A'}
+                                        </td>
                                         <td>
                                             <span className={`severity ${severity.toLowerCase()}`}>
                                                 {severity}
@@ -161,7 +174,7 @@ function EventsTable({ events = [] }) {
                             })
                         ) : (
                             <tr>
-                                <td colSpan="4">
+                                <td colSpan="7">
                                     No se encontraron eventos.
                                 </td>
                             </tr>
