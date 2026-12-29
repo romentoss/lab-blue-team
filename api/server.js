@@ -2,144 +2,188 @@
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
+const readline = require('readline');
 const net = require('net');
-const app = express();
-const PORT = 3001;
 
+const app = express();
+
+const PORT = Number(process.env.PORT) || 3001;
 const LOG_FILE = '/logs/security.log';
 
-const SOAR_TOKEN = process.env.SOAR_TOKEN;
-const VICTIM_URL = 'http://victima:3000';
+const SOAR_TOKEN = process.env.SOAR_TOKEN || '';
+const VICTIM_URL = process.env.VICTIM_URL || 'http://victima:3000';
 
-app.use(cors());
-app.use(express.json());
+const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
 
-// Comprobar estado de la API
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 500;
+const FETCH_TIMEOUT = 3000;
+
+app.use(cors({
+  origin: CORS_ORIGIN
+}));
+
+app.use(express.json({ limit: '10kb' }));
+
+// Comunicación segura con el WAF.
+async function wafRequest(endpoint, options = {}) {
+  if (!SOAR_TOKEN) {
+    throw new Error('SOAR no configurado');
+  }
+
+  return fetch(`${VICTIM_URL}${endpoint}`, {
+    ...options,
+    signal: AbortSignal.timeout(FETCH_TIMEOUT),
+    headers: {
+      ...options.headers,
+      'x-soar-token': SOAR_TOKEN
+    }
+  });
+}
+
+// Leer solamente los últimos eventos del archivo.
+async function readLastEvents(limit, offset = 0) {
+  if (!fs.existsSync(LOG_FILE)) {
+    throw new Error('Archivo de logs no encontrado');
+  }
+
+  const events = [];
+
+  const fileStream = fs.createReadStream(LOG_FILE, {
+    encoding: 'utf8'
+  });
+
+  const lineReader = readline.createInterface({
+    input: fileStream,
+    crlfDelay: Infinity
+  });
+
+  try {
+    for await (const line of lineReader) {
+      if (!line.trim()) continue;
+
+      try {
+        const event = JSON.parse(line);
+        events.push(event);
+
+        // Mantener únicamente lo necesario en memoria.
+        const maxStored = limit + offset;
+
+        if (events.length > maxStored) {
+          events.shift();
+        }
+      } catch {
+        // Ignorar líneas JSON incompletas o inválidas.
+      }
+    }
+  } finally {
+    lineReader.close();
+    fileStream.destroy();
+  }
+
+  // Los eventos más recientes primero.
+  return events
+    .reverse()
+    .slice(offset, offset + limit);
+}
+
+// Estado de la API.
 app.get('/api/health', (req, res) => {
-    res.json({
-        status: 'healthy',
-        service: 'blue-team-api',
-        timestamp: new Date().toISOString()
-    });
+  res.json({
+    status: 'healthy',
+    service: 'blue-team-api',
+    timestamp: new Date().toISOString()
+  });
 });
 
-
-
-
-// Consultar las IP bloqueadas en el WAF
+// Consultar IP bloqueadas.
 app.get('/api/waf/blocked-ips', async (req, res) => {
-    try {
-        if (!SOAR_TOKEN) {
-            return res.status(503).json({
-                error: 'SOAR no configurado'
-            });
-        }
+  try {
+    const response = await wafRequest('/admin/blocked-ips');
 
-        const response = await fetch(
-            `${VICTIM_URL}/admin/blocked-ips`,
-            {
-                headers: {
-                    'x-soar-token': SOAR_TOKEN
-                }
-            }
-        );
+    const data = await response.json();
 
-        const data = await response.json();
+    return res.status(response.status).json(data);
 
-        return res.status(response.status).json(data);
+  } catch (error) {
+    console.error('Error consultando IP bloqueadas:', error.message);
 
-    } catch (error) {
-        console.error('Error consultando IP bloqueadas:', error.message);
-
-        return res.status(502).json({
-            error: 'No se pudo conectar con el WAF'
-        });
-    }
+    return res.status(502).json({
+      error: 'No se pudo conectar con el WAF'
+    });
+  }
 });
 
-// Desbloquear una IP desde el dashboard
+// Desbloquear IP.
 app.post('/api/waf/unblock-ip', async (req, res) => {
-    try {
-        if (!SOAR_TOKEN) {
-            return res.status(503).json({
-                error: 'SOAR no configurado'
-            });
-        }
+  try {
+    const { ip } = req.body || {};
 
-        const { ip } = req.body || {};
-
-        if (!ip || net.isIP(ip) === 0) {
-            return res.status(400).json({
-                error: 'Dirección IP no válida'
-            });
-        }
-
-        const response = await fetch(
-            `${VICTIM_URL}/admin/unblock-ip`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-soar-token': SOAR_TOKEN
-                },
-                body: JSON.stringify({ ip })
-            }
-        );
-
-        const data = await response.json();
-
-        return res.status(response.status).json(data);
-
-    } catch (error) {
-        console.error('Error desbloqueando IP:', error.message);
-
-        return res.status(502).json({
-            error: 'No se pudo conectar con el WAF'
-        });
+    if (!ip || net.isIP(ip) === 0) {
+      return res.status(400).json({
+        error: 'Dirección IP no válida'
+      });
     }
+
+    const response = await wafRequest('/admin/unblock-ip', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ ip })
+    });
+
+    const data = await response.json();
+
+    return res.status(response.status).json(data);
+
+  } catch (error) {
+    console.error('Error desbloqueando IP:', error.message);
+
+    return res.status(502).json({
+      error: 'No se pudo conectar con el WAF'
+    });
+  }
 });
 
+// Consultar eventos con paginación.
+app.get('/api/events', async (req, res) => {
+  try {
+    const limit = Number.parseInt(req.query.limit, 10) || DEFAULT_LIMIT;
+    const offset = Number.parseInt(req.query.offset, 10) || 0;
 
-// Obtener eventos del SIEM
-app.get('/api/events', (req, res) => {
-    try {
-        if (!fs.existsSync(LOG_FILE)) {
-            return res.status(404).json({
-                error: 'Archivo de logs no encontrado'
-            });
-        }
-
-        const content = fs.readFileSync(LOG_FILE, 'utf8');
-
-        const events = content
-            .split('\n')
-            .filter(line => line.trim())
-            .slice(-100)
-            .map(line => {
-                try {
-                    return JSON.parse(line);
-                } catch {
-                    return null;
-                }
-            })
-            .filter(Boolean)
-            .reverse();
-
-        res.json({
-            total: events.length,
-            events
-        });
-
-    } catch (error) {
-        console.error('Error leyendo logs:', error);
-
-        res.status(500).json({
-            error: 'Error interno consultando eventos'
-        });
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > MAX_LIMIT ||
+      !Number.isInteger(offset) ||
+      offset < 0
+    ) {
+      return res.status(400).json({
+        error: 'Parámetros de paginación no válidos',
+        maxLimit: MAX_LIMIT
+      });
     }
+
+    const events = await readLastEvents(limit, offset);
+
+    return res.json({
+      total: events.length,
+      limit,
+      offset,
+      events
+    });
+
+  } catch (error) {
+    console.error('Error leyendo logs:', error.message);
+
+    return res.status(500).json({
+      error: 'Error interno consultando eventos'
+    });
+  }
 });
 
-// Iniciar servidor
+// Iniciar servidor.
 app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BLUE TEAM API escuchando en puerto ${PORT}`);
+  console.log(`BLUE TEAM API escuchando en puerto ${PORT}`);
 });

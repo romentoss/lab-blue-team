@@ -9,18 +9,31 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     environment:
-      SOAR_TOKEN: ${SOAR_TOKEN}
+      SOAR_TOKEN: ${SOAR_TOKEN:?Debes configurar SOAR_TOKEN en .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Debes configurar ADMIN_USERNAME en .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Debes configurar ADMIN_PASSWORD en .env}
     command: sh -c "npm ci && node index.js"
     restart: unless-stopped
     init: true
     networks:
       - red-laboratorio
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   atacante:
-    image: alpine:latest
+    image: alpine:3.21
     container_name: blue-team-atacante
     command: tail -f /dev/null
     restart: unless-stopped
+    init: true
     networks:
       - red-laboratorio
 
@@ -34,12 +47,13 @@ services:
       - ./siem:/usr/src/siem
       - ./app/logs:/logs
     environment:
-      SOAR_TOKEN: ${SOAR_TOKEN}
+      SOAR_TOKEN: ${SOAR_TOKEN:?Debes configurar SOAR_TOKEN en .env}
     command: python -u detector.py
     restart: unless-stopped
     init: true
     depends_on:
-      - victima
+      victima:
+        condition: service_healthy
     networks:
       - red-laboratorio
 
@@ -53,12 +67,25 @@ services:
     ports:
       - "127.0.0.1:3001:3001"
     environment:
-      SOAR_TOKEN: ${SOAR_TOKEN}
-    command: sh -c "npm install && node server.js"
+      SOAR_TOKEN: ${SOAR_TOKEN:?Debes configurar SOAR_TOKEN en .env}
+    command: sh -c "npm ci && node server.js"
     restart: unless-stopped
     init: true
+    depends_on:
+      victima:
+        condition: service_healthy
     networks:
       - red-laboratorio
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 networks:
   red-laboratorio:

@@ -10,9 +10,9 @@ El entorno despliega una red aislada mediante Docker Compose con los siguientes 
 
 1. **🖥️ Víctima (`Node.js / Express`):** Aplicación web que genera registros de auditoría estructurados en formato JSON (`security.log`).
 2. **⚔️ Atacante (`Alpine Linux`):** Contenedor utilizado para simular actividad sospechosa y realizar pruebas controladas.
-3. **🔍 Motor SIEM (`Python`):** Monitoriza los logs en tiempo real y aplica reglas de detección y correlación.
+3. **🔍 Motor SIEM (`Python`):** Monitoriza los logs y aplica reglas de detección y correlación.
 4. **🧠 Motor de IA (`Scikit-learn`):** Utiliza Isolation Forest para identificar comportamientos anómalos.
-5. **🤖 Respuesta SOAR (`Python + Node.js`):** Automatiza acciones de respuesta y evalúa decisiones de contención basadas en reglas y anomalías.
+5. **🤖 Respuesta SOAR (`Python + Node.js`):** Evalúa y ejecuta acciones de respuesta mediante reglas y detecciones de anomalías.
 6. **🛡️ WAF (`Node.js / Express`):** Intercepta solicitudes procedentes de direcciones IP bloqueadas.
 7. **🔌 API REST (`Node.js / Express`):** Expone eventos de seguridad y funcionalidades de gestión del WAF.
 8. **📊 Dashboard (`React / Vite`):** Permite visualizar eventos, estadísticas, alertas de IA y gestionar direcciones IP bloqueadas.
@@ -103,10 +103,10 @@ Abrir en el navegador:
 - Detección de múltiples intentos de autenticación fallidos.
 - Análisis de eventos mediante ventanas temporales.
 - Correlación de eventos por dirección IP.
-- **Correlación de fallos de autenticación por usuario entre diferentes direcciones IP.**
+- Correlación de fallos de autenticación por usuario entre diferentes direcciones IP.
 - Generación de alertas de seguridad.
 - Exclusión de eventos de respuesta para evitar bucles de procesamiento.
-- Allowlist de direcciones IP de infraestructura para evitar bloqueos accidentales.
+- Allowlist de direcciones IP de infraestructura.
 
 La correlación por usuario permite identificar patrones de fuerza bruta incluso cuando los intentos fallidos proceden de diferentes direcciones IP.
 
@@ -130,9 +130,13 @@ Características adicionales:
 - Entrenamiento inicial mediante muestras de actividad.
 - Persistencia del modelo entrenado.
 - Detección de anomalías por dirección IP.
-- Registro de alertas generadas por IA.
+- Análisis de eventos agrupados en ventanas temporales.
+- Registro de alertas `ai_anomaly`.
+- Registro de la puntuación del modelo y las características analizadas.
 - Exclusión de direcciones IP de infraestructura.
 - Evaluación experimental de modelos y escenarios de comportamiento.
+
+El sistema permite identificar patrones anómalos incluso cuando no se alcanzan los umbrales de las reglas tradicionales.
 
 **Nota:** El modelo está diseñado para experimentación y aprendizaje. Los resultados de la evaluación sintética no permiten afirmar que tenga un rendimiento suficiente para producción.
 
@@ -151,7 +155,15 @@ Características adicionales:
 - Registro de decisiones, motivos, puntuaciones y resultados.
 - Modo de simulación para evaluar respuestas de IA sin ejecutar bloqueos automáticos.
 
-**Importante:** La respuesta tradicional basada en reglas está implementada y probada. La respuesta basada en IA permanece en modo simulación y no debe considerarse un mecanismo de bloqueo autónomo validado.
+Las respuestas SOAR registran resultados diferenciados:
+
+- `executed`: acción ejecutada.
+- `simulated`: acción evaluada sin ejecutarse.
+- `rejected`: acción rechazada por no cumplir los requisitos de evidencia.
+- `skipped`: acción omitida por protección o por condiciones previas.
+- `failed`: error durante la ejecución de la acción.
+
+**Importante:** La respuesta tradicional basada en reglas está implementada. La respuesta basada en IA permanece en modo simulación y no debe considerarse un mecanismo de bloqueo autónomo validado.
 
 ### 🛡️ WAF y gestión de direcciones IP
 
@@ -181,9 +193,11 @@ Incluye:
 - Búsqueda por método de detección.
 - Filtros por nivel de severidad.
 - Filtros temporales y por rango de fechas.
-- Gráficos de actividad.
 - Visualización de alertas de IA.
-- Panel SOAR con estadísticas e historial ampliado de respuestas.
+- Visualización de las características analizadas por Isolation Forest.
+- Visualización de la puntuación de anomalía.
+- Diferenciación entre método HTTP y método de detección.
+- Panel SOAR con estadísticas e historial de respuestas.
 - Visualización de alertas de fuerza bruta por usuario.
 - Diferenciación entre respuestas simuladas, rechazadas, ejecutadas y fallidas.
 - Panel de administración WAF.
@@ -253,9 +267,12 @@ Se han realizado pruebas funcionales y experimentales para verificar el comporta
 | Caducidad automática de bloqueos | ✅ |
 | Entrenamiento y carga de Isolation Forest | ✅ |
 | Análisis IA sobre tráfico del laboratorio | ✅ |
+| Detección de anomalías en tráfico HTTP 404 de prueba | ✅ |
+| Generación de eventos `ai_anomaly` y `soar_response` | ✅ |
+| Evaluación de evidencias SOAR en modo simulación | ✅ |
 | Exclusión de IP de infraestructura del análisis IA | ✅ |
-| Integración de decisiones IA con SOAR en simulación | ✅ |
 | Historial ampliado de respuestas SOAR | ✅ |
+| Visualización de métricas IA en el dashboard | ✅ |
 | Búsqueda por IP, usuario y tipo de evento | ✅ |
 | Filtrado por nivel de severidad | ✅ |
 | Filtros temporales y por rango de fechas | ✅ |
@@ -274,7 +291,7 @@ lab-blue-team/
 │   └── package.json
 │
 ├── api/
-│   ├── server.js
+│   ├── index.js
 │   └── package.json
 │
 ├── siem/
@@ -345,6 +362,7 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 🔎 Búsqueda de eventos por IP, usuario y tipo.
 - [x] 🎚️ Filtros por nivel de severidad.
 - [x] 📅 Filtros temporales y por rango de fechas.
+- [x] 📈 Visualización de métricas y puntuaciones de anomalías IA.
 - [x] 🧪 Evaluación experimental comparativa de modelos ML.
 - [ ] 📈 Validación y mejora del modelo de Machine Learning con tráfico real independiente.
 

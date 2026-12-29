@@ -6,35 +6,115 @@ function EventsTable({ events = [] }) {
     const [search, setSearch] = useState('');
     const [dateFrom, setDateFrom] = useState('');
     const [dateTo, setDateTo] = useState('');
+    const [showTelemetry, setShowTelemetry] = useState(false);
 
-    const filteredEvents = events.filter(event => {
+    const getEventData = (event) => {
+        const features = event.features || {};
+        const details = event.details || {};
+
+        const username =
+            event.username ||
+            details.username ||
+            'N/A';
+
+        const endpoint =
+            event.endpoint ||
+            details.endpoint ||
+            'N/A';
+
+        const failedAttempts =
+            event.failed_attempts ??
+            features.failed_logins ??
+            details.failed_attempts ??
+            'N/A';
+
+        const totalEvents =
+            event.total_events ??
+            features.total_events ??
+            'N/A';
+
+        const http4xx =
+            event.http_4xx ??
+            features.http_4xx ??
+            'N/A';
+
+        const http5xx =
+            event.http_5xx ??
+            features.http_5xx ??
+            'N/A';
+
+        const httpMethod =
+            event.method ||
+            details.method ||
+            'N/A';
+
+        const detectionMethod =
+            event.detection_method ||
+            'N/A';
+
+        const score =
+            event.score ?? 'N/A';
+
         const severity = (
             event.event_severity ||
             event.severity ||
             'INFO'
         ).toUpperCase();
 
+        return {
+            username,
+            endpoint,
+            failedAttempts,
+            totalEvents,
+            http4xx,
+            http5xx,
+            httpMethod,
+            detectionMethod,
+            score,
+            severity,
+            features
+        };
+    };
+
+    const filteredEvents = events.filter(event => {
         const eventName = (
-            event.event ||
-            event.event_type ||
-            'Evento de seguridad'
+            event.event || event.event_type || ''
         ).toLowerCase();
 
-        const ip = (event.source_ip || '').toLowerCase();
-        const username = (event.username || '').toLowerCase();
-        const method = (event.detection_method || '').toLowerCase();
+        if (eventName === 'http_request' && !showTelemetry) {
+            return false;
+        }
 
-        const searchTerm = search.toLowerCase();
+        const data = getEventData(event);
 
         const matchesSeverity =
             severityFilter === 'ALL' ||
-            severity === severityFilter;
+            data.severity === severityFilter;
 
-        const matchesSearch =
-            eventName.includes(searchTerm) ||
-            ip.includes(searchTerm) ||
-            username.includes(searchTerm) ||
-            method.includes(searchTerm);
+        const searchTerm = search.toLowerCase();
+
+        const searchableValues = [
+            eventName,
+            event.source_ip,
+            data.username,
+            data.endpoint,
+            data.failedAttempts,
+            data.totalEvents,
+            data.http4xx,
+            data.http5xx,
+            data.httpMethod,
+            data.detectionMethod,
+            data.severity,
+            data.score,
+            event.action,
+            event.result,
+            event.reason,
+            JSON.stringify(data.features)
+        ];
+
+        const matchesSearch = searchableValues.some(value =>
+            String(value ?? '').toLowerCase().includes(searchTerm)
+        );
 
         const eventDate = new Date(event.timestamp);
         const validDate = !Number.isNaN(eventDate.getTime());
@@ -71,7 +151,7 @@ function EventsTable({ events = [] }) {
             <div className="events-filters">
                 <input
                     type="text"
-                    placeholder="Buscar por IP, usuario, evento o método..."
+                    placeholder="Buscar por IP, usuario, evento, endpoint..."
                     value={search}
                     onChange={e => setSearch(e.target.value)}
                 />
@@ -101,10 +181,19 @@ function EventsTable({ events = [] }) {
                     Hasta:
                     <input
                         type="date"
-                        value={dateTo}
                         min={dateFrom || undefined}
+                        value={dateTo}
                         onChange={e => setDateTo(e.target.value)}
                     />
+                </label>
+
+                <label>
+                    <input
+                        type="checkbox"
+                        checked={showTelemetry}
+                        onChange={e => setShowTelemetry(e.target.checked)}
+                    />
+                    Mostrar telemetría HTTP
                 </label>
 
                 <button
@@ -114,6 +203,7 @@ function EventsTable({ events = [] }) {
                         setSeverityFilter('ALL');
                         setDateFrom('');
                         setDateTo('');
+                        setShowTelemetry(false);
                     }}
                 >
                     Limpiar filtros
@@ -128,8 +218,14 @@ function EventsTable({ events = [] }) {
                             <th>IP origen</th>
                             <th>Usuario</th>
                             <th>Evento</th>
-                            <th>Intentos</th>
-                            <th>Método</th>
+                            <th>Endpoint</th>
+                            <th>Fallos login</th>
+                            <th>Total eventos</th>
+                            <th>HTTP 4xx</th>
+                            <th>HTTP 5xx</th>
+                            <th>Método HTTP</th>
+                            <th>Detección</th>
+                            <th>Score IA</th>
                             <th>Clasificación</th>
                         </tr>
                     </thead>
@@ -137,36 +233,36 @@ function EventsTable({ events = [] }) {
                     <tbody>
                         {filteredEvents.length > 0 ? (
                             filteredEvents.map((event, index) => {
-                                const severity = (
-                                    event.event_severity ||
-                                    event.severity ||
-                                    'INFO'
-                                ).toUpperCase();
+                                const data = getEventData(event);
 
                                 const eventName =
                                     event.event ||
                                     event.event_type ||
                                     'Evento de seguridad';
 
-                                const time = event.timestamp
-                                    ? new Date(event.timestamp).toLocaleTimeString()
+                                const eventDate = new Date(event.timestamp);
+
+                                const time = !Number.isNaN(eventDate.getTime())
+                                    ? eventDate.toLocaleTimeString('es-ES')
                                     : '--:--:--';
 
                                 return (
-                                    <tr key={event.event_id || index}>
+                                    <tr key={event.event_id || `${event.timestamp}-${event.source_ip}-${index}`}>
                                         <td>{time}</td>
                                         <td>{event.source_ip || 'Desconocida'}</td>
-                                        <td>{event.username || 'N/A'}</td>
+                                        <td>{data.username}</td>
                                         <td>{eventName}</td>
+                                        <td>{data.endpoint}</td>
+                                        <td>{data.failedAttempts}</td>
+                                        <td>{data.totalEvents}</td>
+                                        <td>{data.http4xx}</td>
+                                        <td>{data.http5xx}</td>
+                                        <td>{data.httpMethod}</td>
+                                        <td>{data.detectionMethod}</td>
+                                        <td>{data.score}</td>
                                         <td>
-                                            {event.failed_attempts ?? 'N/A'}
-                                        </td>
-                                        <td>
-                                            {event.detection_method || 'N/A'}
-                                        </td>
-                                        <td>
-                                            <span className={`severity ${severity.toLowerCase()}`}>
-                                                {severity}
+                                            <span className={`severity ${data.severity.toLowerCase()}`}>
+                                                {data.severity}
                                             </span>
                                         </td>
                                     </tr>
@@ -174,7 +270,7 @@ function EventsTable({ events = [] }) {
                             })
                         ) : (
                             <tr>
-                                <td colSpan="7">
+                                <td colSpan="13">
                                     No se encontraron eventos.
                                 </td>
                             </tr>

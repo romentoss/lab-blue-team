@@ -621,3 +621,7 @@ footer {
   color: #198754;
   margin: 12px 0;
 }
+
+.offline-dot {
+  background-color: #ef4444;
+}

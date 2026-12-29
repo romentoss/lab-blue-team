@@ -1,5 +1,7 @@
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
 function WAFPanel({ events = [] }) {
     const [blockedIPs, setBlockedIPs] = useState([]);
@@ -7,12 +9,13 @@ function WAFPanel({ events = [] }) {
     const [unblockingIP, setUnblockingIP] = useState(null);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
+    const [wafStatus, setWafStatus] = useState('checking');
 
-    // Consultar IP bloqueadas en la API
-    const fetchBlockedIPs = async () => {
+    const fetchBlockedIPs = useCallback(async (signal) => {
         try {
             const response = await fetch(
-                'http://localhost:3001/api/waf/blocked-ips'
+                `${API_URL}/api/waf/blocked-ips`,
+                { signal }
             );
 
             if (!response.ok) {
@@ -26,24 +29,44 @@ function WAFPanel({ events = [] }) {
                 : Object.keys(data.blocked_ips || {});
 
             setBlockedIPs(ips);
+            setWafStatus('online');
             setError('');
         } catch (err) {
-            setError(err.message);
+            if (err.name === 'AbortError') return;
+
+            setWafStatus('offline');
+            setError(err.message || 'Error de conexión con el WAF');
         } finally {
             setLoading(false);
         }
-    };
-
-    // Actualizar la lista cada 5 segundos
-    useEffect(() => {
-        fetchBlockedIPs();
-
-        const interval = setInterval(fetchBlockedIPs, 5000);
-
-        return () => clearInterval(interval);
     }, []);
 
-    // Desbloquear una IP
+    useEffect(() => {
+        let active = true;
+        let controller;
+        let timeout;
+
+        const refresh = async () => {
+            controller = new AbortController();
+
+            try {
+                await fetchBlockedIPs(controller.signal);
+            } finally {
+                if (active) {
+                    timeout = setTimeout(refresh, 5000);
+                }
+            }
+        };
+
+        refresh();
+
+        return () => {
+            active = false;
+            clearTimeout(timeout);
+            controller?.abort();
+        };
+    }, [fetchBlockedIPs]);
+
     const handleUnblock = async (ip) => {
         const confirmed = window.confirm(
             `¿Seguro que quieres desbloquear la IP ${ip}?`
@@ -57,7 +80,7 @@ function WAFPanel({ events = [] }) {
 
         try {
             const response = await fetch(
-                'http://localhost:3001/api/waf/unblock-ip',
+                `${API_URL}/api/waf/unblock-ip`,
                 {
                     method: 'POST',
                     headers: {
@@ -78,13 +101,12 @@ function WAFPanel({ events = [] }) {
             setMessage(`La IP ${ip} ha sido desbloqueada.`);
             await fetchBlockedIPs();
         } catch (err) {
-            setError(err.message);
+            setError(err.message || 'Error al desbloquear la IP');
         } finally {
             setUnblockingIP(null);
         }
     };
 
-    // Historial de solicitudes rechazadas
     const blockedRequests = events.filter(
         event => event.event === 'blocked_request'
     );
@@ -96,8 +118,16 @@ function WAFPanel({ events = [] }) {
     );
 
     const sortedRequests = [...blockedRequests].sort(
-        (a, b) => new Date(b.timestamp) - new Date(a.timestamp)
+        (a, b) =>
+            new Date(b.timestamp).getTime() -
+            new Date(a.timestamp).getTime()
     );
+
+    const statusLabels = {
+        checking: 'Comprobando WAF',
+        online: 'WAF conectado',
+        offline: 'WAF desconectado'
+    };
 
     return (
         <section className="waf-panel">
@@ -108,8 +138,11 @@ function WAFPanel({ events = [] }) {
                 </div>
 
                 <span className="waf-status">
-                    <span className="online-dot"></span>
-                    Protección activa
+                    <span
+                        className={`online-dot ${wafStatus === 'offline' ? 'offline-dot' : ''
+                            }`}
+                    />
+                    {statusLabels[wafStatus]}
                 </span>
             </div>
 
@@ -117,29 +150,22 @@ function WAFPanel({ events = [] }) {
                 <article className="waf-stat-card">
                     <span>Solicitudes bloqueadas</span>
                     <strong>{blockedRequests.length}</strong>
-                    <small>Peticiones rechazadas por el WAF</small>
+                    <small>Peticiones rechazadas en los eventos cargados</small>
                 </article>
 
                 <article className="waf-stat-card">
                     <span>IP afectadas</span>
                     <strong>{uniqueBlockedIPs.size}</strong>
-                    <small>Direcciones IP únicas del historial</small>
+                    <small>Direcciones únicas del historial cargado</small>
                 </article>
 
                 <article className="waf-stat-card">
-                    <span>Último bloqueo</span>
-                    <strong>
-                        {sortedRequests.length > 0
-                            ? new Date(
-                                sortedRequests[0].timestamp
-                            ).toLocaleTimeString()
-                            : '—'}
-                    </strong>
-                    <small>Última petición rechazada</small>
+                    <span>Bloqueos activos</span>
+                    <strong>{blockedIPs.length}</strong>
+                    <small>Direcciones actualmente bloqueadas</small>
                 </article>
             </div>
 
-            {/* Gestión de IP bloqueadas */}
             <div className="panel-heading">
                 <div>
                     <h2>Gestión de IP bloqueadas</h2>
@@ -185,7 +211,10 @@ function WAFPanel({ events = [] }) {
                                         <button
                                             className="waf-unblock-button"
                                             onClick={() => handleUnblock(ip)}
-                                            disabled={unblockingIP !== null}
+                                            disabled={
+                                                unblockingIP !== null ||
+                                                wafStatus !== 'online'
+                                            }
                                         >
                                             {unblockingIP === ip
                                                 ? 'Desbloqueando...'
@@ -197,7 +226,9 @@ function WAFPanel({ events = [] }) {
                         ) : (
                             <tr>
                                 <td colSpan="3">
-                                    No hay IP bloqueadas actualmente.
+                                    {wafStatus === 'offline'
+                                        ? 'No se pudo consultar el WAF.'
+                                        : 'No hay IP bloqueadas actualmente.'}
                                 </td>
                             </tr>
                         )}
@@ -205,10 +236,9 @@ function WAFPanel({ events = [] }) {
                 </table>
             </div>
 
-            {/* Historial */}
             <div className="panel-heading">
                 <h2>Historial de solicitudes bloqueadas</h2>
-                <span>{blockedRequests.length} registros</span>
+                <span>{blockedRequests.length} registros cargados</span>
             </div>
 
             <div className="table-wrapper">
@@ -230,7 +260,7 @@ function WAFPanel({ events = [] }) {
                                 <tr key={event.event_id || index}>
                                     <td>
                                         {event.timestamp
-                                            ? new Date(event.timestamp).toLocaleString()
+                                            ? new Date(event.timestamp).toLocaleString('es-ES')
                                             : 'Sin fecha'}
                                     </td>
                                     <td>{event.source_ip || 'Desconocida'}</td>

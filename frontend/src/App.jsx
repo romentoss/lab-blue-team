@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from 'react';
-
 import './App.css';
+
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import StatCard from './components/StatCard';
@@ -11,6 +11,8 @@ import AIAlerts from './components/AIAlerts';
 import SOARPanel from './components/SOARPanel';
 import WAFPanel from './components/WAFPanel';
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+
 function App() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,40 +20,63 @@ function App() {
   const [activePage, setActivePage] = useState('dashboard');
 
   useEffect(() => {
+    let active = true;
+    let interval;
+
     const loadEvents = async () => {
       try {
-        const response = await fetch(
-          'http://localhost:3001/api/events'
-        );
+        const response = await fetch(`${API_URL}/api/events`);
 
         if (!response.ok) {
           throw new Error('No se pudieron cargar los eventos');
         }
 
         const data = await response.json();
-        setEvents(data.events || []);
+
+        if (!active) return;
+
+        setEvents(Array.isArray(data.events) ? data.events : []);
         setError('');
       } catch (err) {
-        setError(err.message);
+        if (active) {
+          setError(err.message || 'Error de conexión con la API');
+        }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
     loadEvents();
 
-    const interval = setInterval(loadEvents, 5000);
+    // Evita solapar peticiones si una actualización tarda demasiado.
+    interval = setInterval(() => {
+      loadEvents();
+    }, 5000);
 
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
-  const totalEvents = events.length;
+  // Separar tráfico HTTP de eventos de seguridad.
+  const securityEvents = events.filter(event => {
+    const eventName = (
+      event.event || event.event_type || ''
+    ).toLowerCase();
 
-  const blockedEvents = events.filter(
+    return eventName !== 'http_request';
+  });
+
+  const totalEvents = securityEvents.length;
+
+  const blockedEvents = securityEvents.filter(
     event => event.event === 'ip_blocked'
   ).length;
 
-  const failedLogins = events.filter(
+  const failedLogins = securityEvents.filter(
     event =>
       event.event === 'login_attempt' &&
       event.status === 'FAILED'
@@ -59,15 +84,15 @@ function App() {
 
   const stats = [
     {
-      title: 'Eventos recibidos',
+      title: 'Eventos de seguridad',
       value: totalEvents,
-      detail: 'Últimos 100 registros',
+      detail: 'Sin telemetría HTTP',
       icon: '📊'
     },
     {
       title: 'Intentos fallidos',
       value: failedLogins,
-      detail: 'Login rechazados',
+      detail: 'Inicios de sesión rechazados',
       icon: '⚠️'
     },
     {
@@ -77,7 +102,7 @@ function App() {
       icon: '🛡️'
     },
     {
-      title: 'Estado del SIEM',
+      title: 'Estado de conexión',
       value: loading ? 'Cargando' : error ? 'Error' : 'Conectado',
       detail: 'API REST',
       icon: '⚡'
@@ -90,6 +115,7 @@ function App() {
         activePage={activePage}
         setActivePage={setActivePage}
       />
+
       <main className="main-content">
         <Header />
 
@@ -97,18 +123,22 @@ function App() {
           <>
             <section className="stats-grid">
               {stats.map(stat => (
-                <StatCard key={stat.title} {...stat} />
+                <StatCard
+                  key={stat.title}
+                  {...stat}
+                />
               ))}
             </section>
 
             <SecurityCharts events={events} />
+
             <AIAlerts events={events} />
 
             {loading && <p>Cargando eventos...</p>}
 
             {error && (
               <p className="error-message">
-                Error de conexión: {error}
+                Error: {error}
               </p>
             )}
 
@@ -121,36 +151,40 @@ function App() {
         {activePage === 'siem' && (
           <section className="page-section">
             <h2>📡 Monitorización SIEM</h2>
-            <p>Monitorización y análisis de eventos de seguridad.</p>
             <EventsTable events={events} />
           </section>
         )}
 
         {activePage === 'ia' && (
           <section className="page-section">
-            <h2>🧠 Inteligencia Artificial</h2>
+            <h2>🧠 IA</h2>
             <AIAlerts events={events} />
           </section>
         )}
 
         {activePage === 'soar' && (
           <section className="page-section">
+            <h2>🤖 SOAR</h2>
             <SOARPanel events={events} />
           </section>
         )}
 
         {activePage === 'waf' && (
           <section className="page-section">
+            <h2>🛡️ WAF</h2>
             <WAFPanel events={events} />
           </section>
         )}
 
         {activePage === 'events' && (
           <section className="page-section">
-            <h2>📋 Eventos y logs</h2>
-            {loading && <p>Cargando eventos...</p>}
-            {error && <p className="error-message">{error}</p>}
-            {!loading && !error && (
+            <h2>📋 Eventos</h2>
+
+            {loading ? (
+              <p>Cargando...</p>
+            ) : error ? (
+              <p className="error-message">{error}</p>
+            ) : (
               <EventsTable events={events} />
             )}
           </section>

@@ -309,7 +309,12 @@ def detectar_anomalias(ip, eventos):
         print("=" * 55 + "\n")
 
         # Registrar siempre la alerta, aunque no se bloquee.
-        registrar_alerta_ia(ip, puntuacion, caracteristicas)
+        registrar_alerta_ia(
+            ip,
+            puntuacion,
+            caracteristicas,
+            eventos
+        )
 
        
         # Protección de allowlist e infraestructura.
@@ -320,7 +325,9 @@ def detectar_anomalias(ip, eventos):
                 "block_ip",
                 "skipped",
                 "protected_ip_allowlist",
-                puntuacion
+                puntuacion,
+                caracteristicas,
+                eventos
             )
             return
 
@@ -332,7 +339,9 @@ def detectar_anomalias(ip, eventos):
                 "block_ip",
                 "skipped",
                 "already_blocked",
-                puntuacion
+                puntuacion,
+                caracteristicas,
+                eventos
             )
             return
 
@@ -356,7 +365,9 @@ def detectar_anomalias(ip, eventos):
                 "block_ip",
                 "rejected",
                 "insufficient_evidence",
-                puntuacion
+                puntuacion,
+                caracteristicas,
+                eventos
             )
             return
 
@@ -372,7 +383,9 @@ def detectar_anomalias(ip, eventos):
                 "block_ip",
                 "simulated",
                 "evidence_thresholds_met",
-                puntuacion
+                puntuacion,
+                caracteristicas,
+                eventos
             )
             return
 
@@ -385,7 +398,9 @@ def detectar_anomalias(ip, eventos):
                 "block_ip",
                 "executed",
                 "anomaly_and_thresholds_met",
-                puntuacion
+                puntuacion,
+                caracteristicas,
+                eventos
             )
         else:
             print(f"[SOAR IA] No se pudo bloquear la IP: {ip}")
@@ -395,7 +410,9 @@ def detectar_anomalias(ip, eventos):
                 "block_ip",
                 "failed",
                 "webhook_error",
-                puntuacion
+                puntuacion,
+                caracteristicas,
+                eventos
             )
 
     else:
@@ -408,7 +425,30 @@ def detectar_anomalias(ip, eventos):
 
 
 
-def registrar_alerta_ia(ip, puntuacion, caracteristicas):
+
+def registrar_alerta_ia(ip, puntuacion, caracteristicas, eventos=None):
+
+    eventos = eventos or []
+
+    usuarios = list(dict.fromkeys(
+        e.get("username")
+        for e in eventos
+        if e.get("username")
+        and e.get("username") not in ("N/A", "unknown", "SOAR")
+    ))
+
+    endpoints = list(dict.fromkeys(
+        e.get("endpoint")
+        for e in eventos
+        if e.get("endpoint")
+    ))
+
+    metodos = list(dict.fromkeys(
+        e.get("method")
+        for e in eventos
+        if e.get("method")
+    ))
+
     alerta = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "event_id": str(uuid.uuid4()),
@@ -418,6 +458,11 @@ def registrar_alerta_ia(ip, puntuacion, caracteristicas):
         "status": "DETECTED",
         "detection_method": "Isolation Forest",
         "score": float(puntuacion),
+
+        "username": ", ".join(usuarios) if usuarios else None,
+        "endpoint": ", ".join(endpoints) if endpoints else None,
+        "method": ", ".join(metodos) if metodos else None,
+
         "features": {
             "total_events": int(caracteristicas[0]),
             "failed_logins": int(caracteristicas[1]),
@@ -434,22 +479,82 @@ def registrar_alerta_ia(ip, puntuacion, caracteristicas):
         file.write(json.dumps(alerta) + "\n")
 
 
-def registrar_evento_soar(ip, accion, resultado, motivo, puntuacion=None):
-    evento = {
+
+
+def registrar_evento_soar(
+    ip,
+    action,
+    result,
+    reason,
+    score=None,
+    features=None,
+    eventos=None
+):
+
+    features = features or [0] * 8
+    eventos = eventos or []
+
+    # Las características proceden de extraer_caracteristicas()
+    total = int(features[0])
+    fallos = int(features[1])
+    errores_4xx = int(features[2])
+    errores_5xx = int(features[3])
+
+    usuarios = list(dict.fromkeys(
+        e.get("username")
+        for e in eventos
+        if e.get("username")
+        and e.get("username") not in ("N/A", "unknown", "SOAR")
+    ))
+
+    endpoints = list(dict.fromkeys(
+        e.get("endpoint")
+        for e in eventos
+        if e.get("endpoint")
+    ))
+
+    metodos = list(dict.fromkeys(
+        e.get("method")
+        for e in eventos
+        if e.get("method")
+    ))
+
+    ultimo_evento = eventos[-1] if eventos else {}
+
+    evento_soar = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "event_id": str(uuid.uuid4()),
         "event": "soar_response",
         "source_ip": ip,
         "event_severity": "medium",
-        "action": accion,
-        "result": resultado,
-        "reason": motivo,
+
+        "action": action,
+        "result": result,
+        "reason": reason,
+
         "detection_method": "Isolation Forest",
-        "score": float(puntuacion) if puntuacion is not None else None
+        "score": float(score) if score is not None else None,
+
+        "username": ", ".join(usuarios) if usuarios else None,
+        "endpoint": ", ".join(endpoints) if endpoints else None,
+        "method": ", ".join(metodos) if metodos else None,
+
+        "failed_attempts": fallos,
+        "http_4xx": errores_4xx,
+        "http_5xx": errores_5xx,
+        "total_events": total,
+
+        "status_code": ultimo_evento.get("status_code")
     }
 
-    with open(LOG_FILE, "a", encoding="utf-8") as file:
-        file.write(json.dumps(evento) + "\n")
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(evento_soar) + "\n")
+
+    print(
+        f"[SOAR] IP: {ip} | Resultado: {result} | "
+        f"Motivo: {reason}"
+    )
+
 
 # =====================================================
 # PROCESAMIENTO DE EVENTOS
@@ -473,7 +578,6 @@ def procesar_evento(evento):
         return
 
     # Eventos de autenticación
-        # Eventos de autenticación
     if status == "FAILED":
 
         ahora = time.time()
@@ -509,11 +613,6 @@ def procesar_evento(evento):
 
                 if ahora - ultima_alerta >= COOLDOWN_ALERTA_USUARIO:
 
-                    print(
-                        f"[ALERTA] Posible fuerza bruta contra "
-                        f"el usuario {usuario} desde {ip}"
-                    )
-
                     registrar_alerta_usuario(
                         usuario,
                         ip,
@@ -522,7 +621,7 @@ def procesar_evento(evento):
 
                     ultima_alerta_usuario[usuario] = ahora
 
-        # Mantener la regla tradicional por IP
+        # Respuesta tradicional por IP
         if (
             intentos_fallidos[ip] >= UMBRAL_FALLOS
             and ip not in ips_bloqueadas
@@ -530,11 +629,11 @@ def procesar_evento(evento):
 
             if ip_en_allowlist(ip):
                 print(f"[SOAR] Bloqueo cancelado: IP protegida {ip}")
-                return
 
-            print(f"[ALERTA] Fuerza bruta detectada desde {ip}")
+            elif IA_MODO_SIMULACION:
+                print(f"[SOAR] SIMULACION: se bloquearia la IP {ip}")
 
-            if bloquear_ip_atacante(ip):
+            elif bloquear_ip_atacante(ip):
                 ips_bloqueadas.add(ip)
 
     elif status == "BLOCKED":
@@ -548,17 +647,23 @@ def procesar_evento(evento):
         if usuario_valido:
             fallos_por_usuario[usuario] = []
 
-    # No utilizar eventos administrativos, bloqueados o alertas IA
-    # para aprender el comportamiento normal.
+    # Excluir eventos administrativos, bloqueados y alertas IA
     if evento.get("event") in (
-    "ip_blocked",
-    "blocked_request",
-    "ai_anomaly",
-    "soar_response",
-    "user_bruteforce_alert"
+        "ip_blocked",
+        "blocked_request",
+        "ai_anomaly",
+        "soar_response",
+        "user_bruteforce_alert"
     ):
         return
 
+    # Excluir comprobaciones de salud y consultas administrativas
+    endpoint = evento.get("endpoint", "")
+
+    if endpoint in ("/health", "/admin/blocked-ips"):
+        return
+
+    # Agregar eventos a la ventana de análisis
     eventos_por_ip[ip].append(evento)
 
 

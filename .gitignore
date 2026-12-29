@@ -1,16 +1,87 @@
-app/node_modules/
-app/logs/*.log
+# ==========================================
+# VARIABLES DE ENTORNO Y SECRETOS
+# ==========================================
+
 .env
+.env.*
+!.env.example
+
+# Claves y certificados privados
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ==========================================
+# DEPENDENCIAS NODE.JS
+# ==========================================
+
+node_modules/
+app/node_modules/
+api/node_modules/
+frontend/node_modules/
+
+# ==========================================
+# PYTHON
+# ==========================================
+
 __pycache__/
-*.pyc
-# Modelos y datasets locales de ML
+*.py[cod]
+*$py.class
+
+.venv/
+venv/
+env/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ==========================================
+# LOGS Y DATOS LOCALES
+# ==========================================
+
+*.log
+app/logs/*
+!app/logs/.gitkeep
+
+# ==========================================
+# MODELOS Y DATOS EXPERIMENTALES
+# ==========================================
+
 siem/models/*.joblib
 siem/models/*.csv
 
-# Copias de seguridad y experimentos
+# ==========================================
+# FRONTEND Y COMPILACIONES
+# ==========================================
+
+frontend/dist/
+frontend/build/
+frontend/.vite/
+
+# ==========================================
+# ARCHIVOS TEMPORALES Y DEL SISTEMA
+# ==========================================
+
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ==========================================
+# COPIAS DE SEGURIDAD Y EXPERIMENTOS
+# ==========================================
+
 siem/detector_backup.py
 siem/entrenar_experimental.py
 siem/comparar_modelos.py
 siem/evaluar_modelo.py
 siem/evaluacion_datos.py
 siem/recolectar_muestras.py
+
+# Copias de seguridad locales
+api/backup/
