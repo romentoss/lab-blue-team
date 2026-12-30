@@ -44,6 +44,7 @@ env/
 *.log
 app/logs/*
 !app/logs/.gitkeep
+estado_proyecto_blue_team.md
 
 # ==========================================
 # MODELOS Y DATOS EXPERIMENTALES
