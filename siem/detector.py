@@ -58,6 +58,10 @@ def resolver_ips_infraestructura():
 
     return ips
 
+
+# Caché de IPs de infraestructura, inicializada al arrancar el SIEM.
+IPS_INFRAESTRUCTURA = set()
+
 # IPs protegidas: nunca bloquear automáticamente
 IPS_ALLOWLIST = {
     "172.18.0.1",  # Gateway Docker
@@ -103,7 +107,7 @@ ultimo_aviso_entrenamiento = 0
 def ip_en_allowlist(ip):
     return (
         ip in IPS_ALLOWLIST
-        or ip in resolver_ips_infraestructura()
+        or ip in IPS_INFRAESTRUCTURA
     )
 
 def registrar_alerta_usuario(usuario, ip, total_fallos):
@@ -759,7 +763,7 @@ def procesar_ventanas():
             continue
 
         # Excluir infraestructura de la deteccion IA
-        if ip in resolver_ips_infraestructura(): 
+        if ip in IPS_INFRAESTRUCTURA:
             print(f"[IA] IP de infraestructura excluida: {ip}")
             eventos_por_ip[ip].clear()
             continue
@@ -815,10 +819,18 @@ def procesar_ventanas():
 def iniciar_siem():
 
     global modelo, modo_aprendizaje, ultimo_aviso_entrenamiento
+    global IPS_INFRAESTRUCTURA
 
     print("======================================")
     print(" SIEM + SOAR + ISOLATION FOREST")
     print("======================================")
+
+    # Resolver una sola vez las IPs de los servicios Docker.
+    IPS_INFRAESTRUCTURA = resolver_ips_infraestructura()
+    print(
+        f"[CONFIG] IPs de infraestructura en caché: "
+        f"{sorted(IPS_INFRAESTRUCTURA)}"
+    )
 
     # Cargar modelo existente si está disponible
     if MODEL_FILE.exists():
