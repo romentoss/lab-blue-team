@@ -159,6 +159,12 @@ def bloquear_ip_atacante(ip):
     return False
 
 
+
+def obtener_codigo_http(evento):
+    try:
+        return int(evento.get("status_code") or 0)
+    except (TypeError, ValueError):
+        return 0
 # =====================================================
 # EXTRACCIÓN DE CARACTERÍSTICAS
 # =====================================================
@@ -174,12 +180,12 @@ def extraer_caracteristicas(eventos):
 
     errores_4xx = sum(
         1 for e in eventos
-        if 400 <= e.get("status_code", 0) < 500
+        if 400 <= obtener_codigo_http(e) < 500
     )
 
     errores_5xx = sum(
         1 for e in eventos
-        if e.get("status_code", 0) >= 500
+        if obtener_codigo_http(e) >= 500
     )
 
     endpoints = len(set(
@@ -588,7 +594,12 @@ def registrar_evento_soar(
 # =====================================================
 
 def procesar_evento(evento):
-
+    if not isinstance(evento, dict):
+        print(
+            "[WARN] Evento inválido ignorado: "
+            "se esperaba un objeto JSON."
+        )
+        return
     usuario = evento.get("username")
 
     if not isinstance(usuario, str):
@@ -791,76 +802,80 @@ def procesar_ventanas():
 # INICIO DEL SIEM
 # =====================================================
 
-print("======================================")
-print(" SIEM + SOAR + ISOLATION FOREST")
-print("======================================")
+def iniciar_siem():
 
-# Cargar modelo existente si está disponible
-if MODEL_FILE.exists():
+    global modelo, modo_aprendizaje, ultimo_aviso_entrenamiento
 
-    try:
-        modelo = joblib.load(MODEL_FILE)
-        modo_aprendizaje = False
+    print("======================================")
+    print(" SIEM + SOAR + ISOLATION FOREST")
+    print("======================================")
 
-        print("[IA] Modelo existente cargado correctamente.")
-        print("[IA] Modo deteccion activado.")
+    # Cargar modelo existente si está disponible
+    if MODEL_FILE.exists():
 
-    except Exception as e:
+        try:
+            modelo = joblib.load(MODEL_FILE)
+            modo_aprendizaje = False
+
+            print("[IA] Modelo existente cargado correctamente.")
+            print("[IA] Modo deteccion activado.")
+
+        except Exception as e:
+
+            modelo = None
+            modo_aprendizaje = True
+
+            print(f"[IA] Error cargando modelo: {e}")
+            print("[IA] Se iniciara un nuevo aprendizaje.")
+
+    else:
 
         modelo = None
         modo_aprendizaje = True
 
-        print(f"[IA] Error cargando modelo: {e}")
-        print("[IA] Se iniciara un nuevo aprendizaje.")
+        print("[IA] No existe un modelo guardado.")
+        print("[IA] Nuevo aprendizaje iniciado.")
 
-else:
+    while not os.path.exists(LOG_FILE):
+        time.sleep(1)
 
-    modelo = None
-    modo_aprendizaje = True
+    with open(LOG_FILE, "r", encoding="utf-8") as f:
 
-    print("[IA] No existe un modelo guardado.")
-    print("[IA] Nuevo aprendizaje iniciado.")
+        f.seek(0, 2)
+
+        while True:
+
+            linea = f.readline()
+
+            if not linea:
+
+                procesar_ventanas()
+
+                if modo_aprendizaje and time.time() - inicio >= TIEMPO_APRENDIZAJE:
+
+                    if len(muestras_entrenamiento) >= MINIMO_MUESTRAS:
+                        entrenar_modelo()
+
+                    elif time.time() - ultimo_aviso_entrenamiento >= 60:
+
+                        print(
+                            f"[IA] Recopilando muestras: "
+                            f"{len(muestras_entrenamiento)}/{MINIMO_MUESTRAS}"
+                        )
+
+                        ultimo_aviso_entrenamiento = time.time()
+
+                time.sleep(0.05)
+                continue
+
+            try:
+                evento = json.loads(linea.strip())
+
+                procesar_evento(evento)
+
+            except json.JSONDecodeError:
+                print("[WARN] Línea JSON inválida ignorada.")
 
 
-while not os.path.exists(LOG_FILE):
-    time.sleep(1)
-
-with open(LOG_FILE, "r", encoding="utf-8") as f:
-
-    f.seek(0, 2)
-
-    while True:
-
-        linea = f.readline()
-
-        if not linea:
-
-            procesar_ventanas()
-
-            if (modo_aprendizaje and time.time() - inicio >= TIEMPO_APRENDIZAJE):
-
-                if len(muestras_entrenamiento) >= MINIMO_MUESTRAS:
-
-                    entrenar_modelo()
-
-                elif time.time() - ultimo_aviso_entrenamiento >= 60:
-
-                    print(
-                        f"[IA] Recopilando muestras: "
-                        f"{len(muestras_entrenamiento)}/{MINIMO_MUESTRAS}"
-                    )
-
-                    ultimo_aviso_entrenamiento = time.time()
-
-            time.sleep(0.05)
-            continue
-
-        try:
-
-            evento = json.loads(linea.strip())
-
-            procesar_evento(evento)
-
-        except json.JSONDecodeError:
-
-            print("[WARN] Línea JSON inválida ignorada.")
+if __name__ == "__main__":
+    iniciar_siem()
