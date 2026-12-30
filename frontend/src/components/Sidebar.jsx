@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 
 function Sidebar({ activePage, setActivePage }) {
     const menuItems = [
@@ -35,5 +36,10 @@ function Sidebar({ activePage, setActivePage }) {
         </aside>
     );
 }
+
+Sidebar.propTypes = {
+    activePage: PropTypes.string.isRequired,
+    setActivePage: PropTypes.func.isRequired
+};
 
 export default Sidebar;

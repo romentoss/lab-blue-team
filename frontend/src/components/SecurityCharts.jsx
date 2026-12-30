@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 
 import {
     ResponsiveContainer,
@@ -102,5 +103,7 @@ function SecurityCharts({ events = [] }) {
         </div>
     );
 }
+
+SecurityCharts.propTypes = { events: PropTypes.arrayOf(PropTypes.object) };
 
 export default SecurityCharts;

@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 
 import { useEffect, useState } from 'react';
 
@@ -28,12 +29,6 @@ function SOARPanel({ events = [] }) {
 
     const blockedIPs = new Set(
         blockedEvents
-            .map(event => event.source_ip)
-            .filter(Boolean)
-    );
-
-    const uniqueSoarIPs = new Set(
-        soarEvents
             .map(event => event.source_ip)
             .filter(Boolean)
     );
@@ -372,5 +367,7 @@ function SOARPanel({ events = [] }) {
         </section>
     );
 }
+
+SOARPanel.propTypes = { events: PropTypes.arrayOf(PropTypes.object) };
 
 export default SOARPanel;

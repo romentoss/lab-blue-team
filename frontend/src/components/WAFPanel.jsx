@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 
 import { useCallback, useEffect, useState } from 'react';
 
@@ -287,5 +288,7 @@ function WAFPanel({ events = [] }) {
         </section>
     );
 }
+
+WAFPanel.propTypes = { events: PropTypes.arrayOf(PropTypes.object) };
 
 export default WAFPanel;

@@ -331,8 +331,21 @@ def detectar_anomalias(ip, eventos):
 
     if prediccion == -1:
 
+        cumple_condiciones = (
+            caracteristicas[0] >= IA_MINIMO_EVENTOS
+            and caracteristicas[1] >= IA_MINIMO_FALLOS
+            and caracteristicas[2] >= IA_MINIMO_ERRORES_4XX
+        )
+
+        nivel_evidencia = (
+            "thresholds_met" if cumple_condiciones else "preliminary"
+        )
+        etiqueta_alerta = (
+            "ALERTA IA" if cumple_condiciones else "ANOMALIA IA PRELIMINAR"
+        )
+
         print("\n" + "=" * 55)
-        print("[ALERTA IA] COMPORTAMIENTO ANOMALO DETECTADO")
+        print(f"[{etiqueta_alerta}] COMPORTAMIENTO ANOMALO DETECTADO")
         print(f"IP: {ip}")
         print(f"Puntuacion: {puntuacion:.4f}")
         print(f"Eventos: {caracteristicas[0]}")
@@ -346,7 +359,8 @@ def detectar_anomalias(ip, eventos):
             ip,
             puntuacion,
             caracteristicas,
-            eventos
+            eventos,
+            nivel_evidencia
         )
 
        
@@ -377,13 +391,6 @@ def detectar_anomalias(ip, eventos):
                 eventos
             )
             return
-
-        # Evaluar evidencias adicionales.
-        cumple_condiciones = (
-            caracteristicas[0] >= IA_MINIMO_EVENTOS
-            and caracteristicas[1] >= IA_MINIMO_FALLOS
-            and caracteristicas[2] >= IA_MINIMO_ERRORES_4XX
-        )
 
         if not cumple_condiciones:
             print(
@@ -459,7 +466,7 @@ def detectar_anomalias(ip, eventos):
 
 
 
-def registrar_alerta_ia(ip, puntuacion, caracteristicas, eventos=None):
+def registrar_alerta_ia(ip, puntuacion, caracteristicas, eventos=None, nivel_evidencia='preliminary'):
 
     eventos = eventos or []
 
@@ -487,7 +494,10 @@ def registrar_alerta_ia(ip, puntuacion, caracteristicas, eventos=None):
         "event_id": str(uuid.uuid4()),
         "event": "ai_anomaly",
         "source_ip": ip,
-        "event_severity": "high",
+        "event_severity": (
+            "high" if nivel_evidencia == "thresholds_met" else "medium"
+        ),
+        "evidence_level": nivel_evidencia,
         "status": "DETECTED",
         "detection_method": "Isolation Forest",
         "score": float(puntuacion),

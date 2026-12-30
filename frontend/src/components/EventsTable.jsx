@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 
 import { useState } from 'react';
 
@@ -281,5 +282,7 @@ function EventsTable({ events = [] }) {
         </section>
     );
 }
+
+EventsTable.propTypes = { events: PropTypes.arrayOf(PropTypes.object) };
 
 export default EventsTable;

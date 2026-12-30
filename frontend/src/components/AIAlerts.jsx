@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 
 function AIAlerts({ events = [] }) {
     const alerts = events.filter(
@@ -40,6 +41,16 @@ function AIAlerts({ events = [] }) {
                                     {alert.event_severity?.toUpperCase()}
                                 </p>
                             </div>
+                            <div>
+                                <strong>Nivel de evidencia</strong>
+                                <p>
+                                    {alert.evidence_level === 'thresholds_met'
+                                        ? 'Umbrales cumplidos'
+                                        : alert.evidence_level === 'preliminary'
+                                            ? 'Preliminar'
+                                            : 'Sin clasificar'}
+                                </p>
+                            </div>
 
                             <div>
                                 <strong>Fecha</strong>
@@ -54,5 +65,7 @@ function AIAlerts({ events = [] }) {
         </section>
     );
 }
+
+AIAlerts.propTypes = { events: PropTypes.arrayOf(PropTypes.object) };
 
 export default AIAlerts;
