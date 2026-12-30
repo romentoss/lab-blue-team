@@ -206,6 +206,8 @@ Las respuestas SOAR registran resultados diferenciados:
 - Protección de direcciones IP internas.
 - Consulta de IP bloqueadas desde la API REST.
 - Desbloqueo manual de direcciones IP desde el dashboard.
+- Autenticación HTTP Basic para el desbloqueo manual desde la API.
+- Consulta de IP bloqueadas sin autenticación para el dashboard.
 
 ### 📊 Dashboard de seguridad
 
@@ -310,6 +312,11 @@ Se han realizado pruebas funcionales y experimentales para verificar el comporta
 | Manejo de líneas JSON inválidas sin detener el SIEM | ✅ |
 | Conversión segura de códigos de estado HTTP | ✅ |
 | Procesamiento de eventos válidos después de errores | ✅ |
+| Rotación de logs probada en directorio temporal | ✅ |
+| Paginación con total real y páginas sin duplicados | ✅ |
+| Validación de parámetros de paginación | ✅ |
+| Desbloqueo WAF sin credenciales: HTTP 401 | ✅ |
+| Consulta de IP bloqueadas: HTTP 200 | ✅ |
 | Importación del módulo SIEM sin iniciar el monitor | ✅ |
 | Validación independiente con tráfico real | ⏳ Pendiente |
 
@@ -380,12 +387,15 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 🛡️ Gestión de líneas JSON corruptas sin detener el monitor.
 - [x] 🔍 Conversión segura de códigos de estado HTTP.
 - [x] ⚙️ Separación del arranque del SIEM respecto a la importación del módulo.
+- [x] 🗂️ Script de rotación controlada de logs, con umbral y retención configurables.
+- [x] 📄 Paginación de API con total real y validación de parámetros.
 
 ### Respuesta y protección
 
 - [x] 🤖 Bloqueo automático de IP mediante SOAR tradicional.
 - [x] 🛡️ Panel de administración WAF.
 - [x] 🔓 Gestión y desbloqueo manual de IP.
+- [x] 🔐 Autenticación administrativa para el desbloqueo manual WAF.
 - [x] 💾 Persistencia de IP bloqueadas.
 - [x] ⏱️ Caducidad automática de bloqueos.
 - [x] 🚫 Protección de IP de infraestructura.
