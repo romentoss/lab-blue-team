@@ -871,10 +871,18 @@ def iniciar_siem():
             try:
                 evento = json.loads(linea.strip())
 
-                procesar_evento(evento)
-
             except json.JSONDecodeError:
                 print("[WARN] Línea JSON inválida ignorada.")
+                continue
+
+            try:
+                procesar_evento(evento)
+
+            except (TypeError, ValueError, KeyError) as e:
+                print(
+                    f"[WARN] Error procesando evento ignorado: {e}"
+                )
+                continue
 
 
 if __name__ == "__main__":
