@@ -68,6 +68,8 @@ services:
       - "127.0.0.1:3001:3001"
     environment:
       SOAR_TOKEN: ${SOAR_TOKEN:?Debes configurar SOAR_TOKEN en .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Debes configurar ADMIN_USERNAME en .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Debes configurar ADMIN_PASSWORD en .env}
     command: sh -c "npm ci && node server.js"
     restart: unless-stopped
     init: true

@@ -75,6 +75,19 @@ function WAFPanel({ events = [] }) {
 
         if (!confirmed) return;
 
+        const username = window.prompt('Usuario administrador:');
+        if (username === null) return;
+
+        const password = window.prompt('Contraseña administrativa:');
+        if (password === null) return;
+
+        if (!username || !password) {
+            setError('Debes introducir usuario y contraseña.');
+            return;
+        }
+
+        const authorization = `Basic ${btoa(`${username}:${password}`)}`;
+
         setUnblockingIP(ip);
         setError('');
         setMessage('');
@@ -85,7 +98,8 @@ function WAFPanel({ events = [] }) {
                 {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        'Authorization': authorization
                     },
                     body: JSON.stringify({ ip })
                 }

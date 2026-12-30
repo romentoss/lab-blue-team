@@ -4,6 +4,7 @@ const cors = require('cors');
 const fs = require('fs');
 const readline = require('readline');
 const net = require('net');
+const crypto = require('crypto');
 
 const app = express();
 
@@ -11,6 +12,8 @@ const PORT = Number(process.env.PORT) || 3001;
 const LOG_FILE = '/logs/security.log';
 
 const SOAR_TOKEN = process.env.SOAR_TOKEN || '';
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || '';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const VICTIM_URL = process.env.VICTIM_URL || 'http://victima:3000';
 
 const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
@@ -39,6 +42,57 @@ async function wafRequest(endpoint, options = {}) {
       'x-soar-token': SOAR_TOKEN
     }
   });
+}
+
+// Autenticación administrativa para operaciones sensibles.
+function safeCredentialCompare(received, expected) {
+  const a = Buffer.from(received, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function authenticateAdmin(req, res, next) {
+  if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+    return res.status(503).json({
+      error: 'Autenticación administrativa no configurada'
+    });
+  }
+
+  const authorization = req.get('authorization') || '';
+  const match = authorization.match(/^Basic\\s+(.+)$/i);
+
+  if (!match) {
+    return res.status(401).json({
+      error: 'Autenticación administrativa requerida'
+    });
+  }
+
+  let credentials;
+
+  try {
+    credentials = Buffer.from(match[1], 'base64').toString('utf8');
+  } catch {
+    return res.status(401).json({ error: 'Credenciales no válidas' });
+  }
+
+  const separator = credentials.indexOf(':');
+
+  if (separator < 0) {
+    return res.status(401).json({ error: 'Credenciales no válidas' });
+  }
+
+  const username = credentials.slice(0, separator);
+  const password = credentials.slice(separator + 1);
+
+  if (
+    !safeCredentialCompare(username, ADMIN_USERNAME) ||
+    !safeCredentialCompare(password, ADMIN_PASSWORD)
+  ) {
+    return res.status(401).json({ error: 'Credenciales no válidas' });
+  }
+
+  next();
 }
 
 // Leer solamente los últimos eventos del archivo.
@@ -117,7 +171,7 @@ app.get('/api/waf/blocked-ips', async (req, res) => {
 });
 
 // Desbloquear IP.
-app.post('/api/waf/unblock-ip', async (req, res) => {
+app.post('/api/waf/unblock-ip', authenticateAdmin, async (req, res) => {
   try {
     const { ip } = req.body || {};
 

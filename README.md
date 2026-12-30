@@ -54,6 +54,15 @@ Configurar valores propios y seguros para:
 
 No utilizar los valores ficticios del ejemplo como credenciales definitivas. Nunca subir `.env` a GitHub.
 
+Las variables `ADMIN_USERNAME` y `ADMIN_PASSWORD` se utilizan tanto en la
+aplicación víctima como en la API para proteger las operaciones administrativas.
+El desbloqueo manual de IP desde el panel WAF solicita estas credenciales mediante
+autenticación HTTP Basic. La consulta de IP bloqueadas y los eventos del dashboard
+siguen disponibles sin autenticación.
+
+Esta autenticación está pensada para el laboratorio local. No expongas la API
+fuera de localhost ni utilices HTTP Basic en una red no confiable sin HTTPS.
+
 Para configurar el frontend, se puede crear `frontend/.env`:
 
 ```bash
