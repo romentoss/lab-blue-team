@@ -48,6 +48,8 @@ async function readLastEvents(limit, offset = 0) {
   }
 
   const events = [];
+  let total = 0;
+  const maxStored = limit + offset;
 
   const fileStream = fs.createReadStream(LOG_FILE, {
     encoding: 'utf8'
@@ -64,11 +66,10 @@ async function readLastEvents(limit, offset = 0) {
 
       try {
         const event = JSON.parse(line);
+        total++;
         events.push(event);
 
-        // Mantener únicamente lo necesario en memoria.
-        const maxStored = limit + offset;
-
+        // Conservar solo los eventos necesarios para esta página.
         if (events.length > maxStored) {
           events.shift();
         }
@@ -82,9 +83,10 @@ async function readLastEvents(limit, offset = 0) {
   }
 
   // Los eventos más recientes primero.
-  return events
-    .reverse()
-    .slice(offset, offset + limit);
+  return {
+    events: events.reverse().slice(offset, offset + limit),
+    total
+  };
 }
 
 // Estado de la API.
@@ -149,8 +151,20 @@ app.post('/api/waf/unblock-ip', async (req, res) => {
 // Consultar eventos con paginación.
 app.get('/api/events', async (req, res) => {
   try {
-    const limit = Number.parseInt(req.query.limit, 10) || DEFAULT_LIMIT;
-    const offset = Number.parseInt(req.query.offset, 10) || 0;
+    const rawLimit = req.query.limit;
+    const rawOffset = req.query.offset;
+
+    const limit = rawLimit === undefined
+      ? DEFAULT_LIMIT
+      : (typeof rawLimit === 'string' && rawLimit.trim() !== ''
+          ? Number(rawLimit)
+          : NaN);
+
+    const offset = rawOffset === undefined
+      ? 0
+      : (typeof rawOffset === 'string' && rawOffset.trim() !== ''
+          ? Number(rawOffset)
+          : NaN);
 
     if (
       !Number.isInteger(limit) ||
@@ -165,13 +179,13 @@ app.get('/api/events', async (req, res) => {
       });
     }
 
-    const events = await readLastEvents(limit, offset);
+    const result = await readLastEvents(limit, offset);
 
     return res.json({
-      total: events.length,
+      total: result.total,
       limit,
       offset,
-      events
+      events: result.events
     });
 
   } catch (error) {
