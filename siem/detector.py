@@ -2,6 +2,7 @@
 import os
 import json
 import time
+import socket
 import joblib
 import numpy as np
 import uuid
@@ -21,6 +22,8 @@ SOAR_WEBHOOK_URL = "http://victima:3000/admin/block-ip"
 SOAR_TOKEN = os.environ["SOAR_TOKEN"]
 
 UMBRAL_FALLOS = 3
+# Modo de simulación del SOAR basado en reglas tradicionales
+SOAR_REGLAS_MODO_SIMULACION = True
 
 VENTANA_SEGUNDOS = 60
 TIEMPO_APRENDIZAJE = 1800
@@ -34,15 +37,32 @@ ENTRENAMIENTO_EXCLUIR_FALLOS = True
 ENTRENAMIENTO_EXCLUIR_4XX = True
 ENTRENAMIENTO_EXCLUIR_5XX = True
 # IPs de infraestructura excluidas de la deteccion IA
-IPS_INFRAESTRUCTURA = {
-    "172.18.0.3",  # Victima
-    "172.18.0.5",  # SIEM
-    "172.18.0.6"   # API
+# Servicios de infraestructura identificados mediante DNS de Docker
+SERVICIOS_INFRAESTRUCTURA = {
+    "victima",
+    "api",
+    "siem"
 }
-# IPs protegidas: nunca bloquear automaticamente
+
+def resolver_ips_infraestructura():
+    ips = set()
+
+    for servicio in SERVICIOS_INFRAESTRUCTURA:
+        try:
+            ip = socket.gethostbyname(servicio)
+            ips.add(ip)
+        except socket.gaierror:
+            print(
+                f"[CONFIG] No se pudo resolver el servicio: {servicio}"
+            )
+
+    return ips
+
+# IPs protegidas: nunca bloquear automáticamente
 IPS_ALLOWLIST = {
     "172.18.0.1",  # Gateway Docker
 }
+
 
 MODEL_DIR = Path("/usr/src/siem/models")
 MODEL_FILE = MODEL_DIR / "isolation_forest.joblib"
@@ -77,7 +97,10 @@ ultimo_aviso_entrenamiento = 0
 # SOAR
 # =====================================================
 def ip_en_allowlist(ip):
-    return ip in IPS_ALLOWLIST or ip in IPS_INFRAESTRUCTURA
+    return (
+        ip in IPS_ALLOWLIST
+        or ip in resolver_ips_infraestructura()
+    )
 
 def registrar_alerta_usuario(usuario, ip, total_fallos):
     alerta = {
@@ -630,7 +653,7 @@ def procesar_evento(evento):
             if ip_en_allowlist(ip):
                 print(f"[SOAR] Bloqueo cancelado: IP protegida {ip}")
 
-            elif IA_MODO_SIMULACION:
+            elif SOAR_REGLAS_MODO_SIMULACION:
                 print(f"[SOAR] SIMULACION: se bloquearia la IP {ip}")
 
             elif bloquear_ip_atacante(ip):
@@ -686,7 +709,7 @@ def procesar_ventanas():
             continue
 
         # Excluir infraestructura de la deteccion IA
-        if ip in IPS_INFRAESTRUCTURA:
+        if ip in resolver_ips_infraestructura(): 
             print(f"[IA] IP de infraestructura excluida: {ip}")
             eventos_por_ip[ip].clear()
             continue
