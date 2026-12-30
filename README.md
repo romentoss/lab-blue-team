@@ -40,13 +40,27 @@ cd lab-blue-team
 
 ### 2. Configurar las variables de entorno
 
-Crear un archivo `.env` en la raíz del proyecto:
+Crear el archivo `.env` a partir del ejemplo:
 
-```env
-SOAR_TOKEN=CAMBIAR_POR_UN_TOKEN_SEGURO
+```bash
+cp .env.example .env
 ```
 
-Utilizar un token seguro y no subir nunca el archivo `.env` a GitHub.
+Configurar valores propios y seguros para:
+
+- `SOAR_TOKEN`: token compartido entre SIEM, API y aplicación víctima.
+- `ADMIN_USERNAME`: usuario de administración.
+- `ADMIN_PASSWORD`: contraseña de administración.
+
+No utilizar los valores ficticios del ejemplo como credenciales definitivas. Nunca subir `.env` a GitHub.
+
+Para configurar el frontend, se puede crear `frontend/.env`:
+
+```bash
+cp frontend/.env.example frontend/.env
+```
+
+`VITE_API_URL` se utiliza en `App.jsx` y `WAFPanel.jsx`. Actualmente `SOARPanel.jsx` mantiene fija la URL `http://localhost:3001`.
 
 ### 3. Levantar los contenedores
 
