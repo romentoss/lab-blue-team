@@ -76,12 +76,16 @@ TRAINING_DATA_FILE = MODEL_DIR / "muestras_entrenamiento.csv"
 intentos_fallidos = defaultdict(int)
 ips_bloqueadas = set()
 
+fallos_por_ip = defaultdict(list)
+VENTANA_IP_SEGUNDOS = 60
+
 # Correlación de fallos por usuario
 fallos_por_usuario = defaultdict(list)
 
 UMBRAL_FALLOS_USUARIO = 3
 VENTANA_USUARIO_SEGUNDOS = 60
 COOLDOWN_ALERTA_USUARIO = 60
+
 ultima_alerta_usuario = {}
 
 eventos_por_ip = defaultdict(list)
@@ -605,44 +609,66 @@ def procesar_evento(evento):
 
         ahora = time.time()
 
-        # Correlación por IP
-        intentos_fallidos[ip] += 1
+        # Correlación por IP dentro de una ventana temporal
+        fallos_anteriores = len(fallos_por_ip[ip])
+
+        fallos_por_ip[ip].append(ahora)
+
+        fallos_por_ip[ip] = [
+            t for t in fallos_por_ip[ip]
+            if ahora - t <= VENTANA_IP_SEGUNDOS
+        ]
+
+        fallos_caducados = (
+            fallos_anteriores + 1 - len(fallos_por_ip[ip])
+        )
+
+        intentos_fallidos[ip] = len(fallos_por_ip[ip])
+
+        if fallos_caducados > 0:
+            print(
+                f"[INFO] Caducaron {fallos_caducados} intentos "
+                f"de {ip} por superar la ventana de "
+                f"{VENTANA_IP_SEGUNDOS} segundos"
+            )
 
         print(
             f"[INFO] Fallo de login desde {ip} "
             f"(Total IP: {intentos_fallidos[ip]})"
         )
 
-        # Correlación por usuario
+        # Correlación por combinación de IP y usuario
         if usuario_valido:
+        
+            clave_usuario = (ip, usuario)
 
-            fallos_por_usuario[usuario].append(ahora)
+            fallos_por_usuario[clave_usuario].append(ahora)
 
-            fallos_por_usuario[usuario] = [
-                t for t in fallos_por_usuario[usuario]
+            fallos_por_usuario[clave_usuario] = [
+                t for t in fallos_por_usuario[clave_usuario]
                 if ahora - t <= VENTANA_USUARIO_SEGUNDOS
             ]
 
-            total_usuario = len(fallos_por_usuario[usuario])
+            total_usuario = len(fallos_por_usuario[clave_usuario])
 
             print(
-                f"[INFO] Fallo de login del usuario {usuario} "
-                f"(Total usuario: {total_usuario})"
+                f"[INFO] Fallo de login de {usuario} desde {ip} "
+                f"(Total IP/usuario: {total_usuario})"
             )
 
             if total_usuario >= UMBRAL_FALLOS_USUARIO:
-
-                ultima_alerta = ultima_alerta_usuario.get(usuario, 0)
+            
+                ultima_alerta = ultima_alerta_usuario.get(clave_usuario, 0)
 
                 if ahora - ultima_alerta >= COOLDOWN_ALERTA_USUARIO:
-
+                
                     registrar_alerta_usuario(
                         usuario,
                         ip,
                         total_usuario
                     )
 
-                    ultima_alerta_usuario[usuario] = ahora
+                    ultima_alerta_usuario[clave_usuario] = ahora
 
         # Respuesta tradicional por IP
         if (
@@ -666,9 +692,12 @@ def procesar_evento(evento):
     elif status == "SUCCESS":
 
         intentos_fallidos[ip] = 0
+        fallos_por_ip[ip] = []
 
         if usuario_valido:
-            fallos_por_usuario[usuario] = []
+            clave_usuario = (ip, usuario)
+            fallos_por_usuario[clave_usuario] = []
+            ultima_alerta_usuario.pop(clave_usuario, None)
 
     # Excluir eventos administrativos, bloqueados y alertas IA
     if evento.get("event") in (
