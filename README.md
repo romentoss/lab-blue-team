@@ -107,6 +107,12 @@ Abrir en el navegador:
 - Generación de alertas de seguridad.
 - Exclusión de eventos de respuesta para evitar bucles de procesamiento.
 - Allowlist de direcciones IP de infraestructura.
+- Validación defensiva de los eventos recibidos.
+- Rechazo controlado de eventos que no sean objetos JSON válidos.
+- Gestión de líneas JSON corruptas sin interrumpir la monitorización.
+- Conversión segura de códigos de estado HTTP.
+- Gestión controlada de errores durante el procesamiento individual de eventos.
+- Separación del arranque del SIEM respecto a la importación del módulo.
 
 La correlación por usuario permite identificar patrones de fuerza bruta incluso cuando los intentos fallidos proceden de diferentes direcciones IP.
 
@@ -277,6 +283,11 @@ Se han realizado pruebas funcionales y experimentales para verificar el comporta
 | Filtrado por nivel de severidad | ✅ |
 | Filtros temporales y por rango de fechas | ✅ |
 | Evaluación ML con dataset sintético reproducible | ✅ |
+| Validación de eventos malformados | ✅ |
+| Manejo de líneas JSON inválidas sin detener el SIEM | ✅ |
+| Conversión segura de códigos de estado HTTP | ✅ |
+| Procesamiento de eventos válidos después de errores | ✅ |
+| Importación del módulo SIEM sin iniciar el monitor | ✅ |
 | Validación independiente con tráfico real | ⏳ Pendiente |
 
 ## 📂 Estructura del proyecto
@@ -291,7 +302,7 @@ lab-blue-team/
 │   └── package.json
 │
 ├── api/
-│   ├── index.js
+│   ├── server.js
 │   └── package.json
 │
 ├── siem/
@@ -342,6 +353,10 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 🚨 Visualización de alertas IA.
 - [x] 🔗 Correlación de eventos por IP y usuario.
 - [x] 🚫 Allowlist de infraestructura.
+- [x] 🧹 Validación defensiva de eventos SIEM.
+- [x] 🛡️ Gestión de líneas JSON corruptas sin detener el monitor.
+- [x] 🔍 Conversión segura de códigos de estado HTTP.
+- [x] ⚙️ Separación del arranque del SIEM respecto a la importación del módulo.
 
 ### Respuesta y protección
 
@@ -365,6 +380,7 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 📈 Visualización de métricas y puntuaciones de anomalías IA.
 - [x] 🧪 Evaluación experimental comparativa de modelos ML.
 - [ ] 📈 Validación y mejora del modelo de Machine Learning con tráfico real independiente.
+- [ ] 🔬 Pruebas integrales automatizadas del flujo SIEM → SOAR → WAF.
 
 ---
 
