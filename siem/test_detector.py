@@ -263,5 +263,21 @@ class TestProcesarEvento(unittest.TestCase):
             len(detector.fallos_por_usuario[clave]), 1
         )
 
+    def test_evento_invalido_se_ignora(self):
+        detector.procesar_evento("evento_invalido")
+
+        self.assertEqual(len(detector.intentos_fallidos), 0)
+        self.assertEqual(len(detector.eventos_por_ip), 0)
+
+    def test_evento_sin_ip_se_ignora(self):
+        detector.procesar_evento({
+            "username": "alice",
+            "status": "FAILED"
+        })
+
+        self.assertEqual(len(detector.intentos_fallidos), 0)
+        self.assertEqual(len(detector.fallos_por_ip), 0)
+        self.assertEqual(len(detector.eventos_por_ip), 0)
+
 if __name__ == "__main__":
     unittest.main()
