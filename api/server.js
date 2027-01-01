@@ -60,7 +60,7 @@ function authenticateAdmin(req, res, next) {
   }
 
   const authorization = req.get('authorization') || '';
-  const match = authorization.match(/^Basic\\s+(.+)$/i);
+  const match = authorization.match(/^Basic\s+(.+)$/i);
 
   if (!match) {
     return res.status(401).json({
@@ -211,14 +211,14 @@ app.get('/api/events', async (req, res) => {
     const limit = rawLimit === undefined
       ? DEFAULT_LIMIT
       : (typeof rawLimit === 'string' && rawLimit.trim() !== ''
-          ? Number(rawLimit)
-          : NaN);
+        ? Number(rawLimit)
+        : NaN);
 
     const offset = rawOffset === undefined
       ? 0
       : (typeof rawOffset === 'string' && rawOffset.trim() !== ''
-          ? Number(rawOffset)
-          : NaN);
+        ? Number(rawOffset)
+        : NaN);
 
     if (
       !Number.isInteger(limit) ||
