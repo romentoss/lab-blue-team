@@ -18,6 +18,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activePage, setActivePage] = useState('dashboard');
+  const [lastUpdated, setLastUpdated] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -36,6 +37,7 @@ function App() {
         if (!active) return;
 
         setEvents(Array.isArray(data.events) ? data.events : []);
+        setLastUpdated(new Date());
         setError('');
       } catch (err) {
         if (active) {
@@ -117,7 +119,11 @@ function App() {
       />
 
       <main className="main-content">
-        <Header />
+        <Header
+          loading={loading}
+          error={error}
+          lastUpdated={lastUpdated}
+        />
 
         {activePage === 'dashboard' && (
           <>

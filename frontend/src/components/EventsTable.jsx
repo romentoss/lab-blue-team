@@ -59,7 +59,7 @@ function EventsTable({ events = [] }) {
         const severity = (
             event.event_severity ||
             event.severity ||
-            'INFO'
+            'UNKNOWN'
         ).toUpperCase();
 
         return {
@@ -146,7 +146,10 @@ function EventsTable({ events = [] }) {
         <section className="panel" id="events">
             <div className="panel-heading">
                 <h2>Monitorización de eventos SIEM</h2>
-                <span>{filteredEvents.length} eventos visibles</span>
+                <span>
+                    {filteredEvents.length} de {events.length} eventos
+                    {showTelemetry ? ' · Telemetría incluida' : ' · Sin telemetría HTTP'}
+                </span>
             </div>
 
             <div className="events-filters">
@@ -167,6 +170,7 @@ function EventsTable({ events = [] }) {
                     <option value="MEDIUM">Media</option>
                     <option value="HIGH">Alta</option>
                     <option value="CRITICAL">Crítica</option>
+                    <option value="UNKNOWN">Sin clasificar</option>
                 </select>
 
                 <label>
@@ -244,15 +248,26 @@ function EventsTable({ events = [] }) {
                                 const eventDate = new Date(event.timestamp);
 
                                 const time = !Number.isNaN(eventDate.getTime())
-                                    ? eventDate.toLocaleTimeString('es-ES')
-                                    : '--:--:--';
+                                    ? eventDate.toLocaleString('es-ES', {
+                                        day: '2-digit',
+                                        month: '2-digit',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        second: '2-digit'
+                                    })
+                                    : 'Fecha desconocida';
 
                                 return (
                                     <tr key={event.event_id || `${event.timestamp}-${event.source_ip}-${index}`}>
                                         <td>{time}</td>
                                         <td>{event.source_ip || 'Desconocida'}</td>
                                         <td>{data.username}</td>
-                                        <td>{eventName}</td>
+                                        <td>
+                                            <span className={`event-type event-type-${eventName.toLowerCase()}`}>
+                                                {eventName.replaceAll('_', ' ')}
+                                            </span>
+                                        </td>
                                         <td>{data.endpoint}</td>
                                         <td>{data.failedAttempts}</td>
                                         <td>{data.totalEvents}</td>
