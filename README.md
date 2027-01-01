@@ -215,15 +215,20 @@ Desarrollado con React y Vite.
 
 Incluye:
 
-- Visualización de estadísticas de seguridad.
-- Panel de monitorización de eventos SIEM.
-- Tabla de eventos de seguridad.
+- Visualización de estadísticas de seguridad mediante tarjetas.
+- Indicador del estado de conexión con la API.
+- Fecha y hora de la última actualización correcta.
+- Gráficos de distribución de eventos por severidad, incluyendo eventos sin clasificar.
+- Gráfico de actividad temporal agrupada por hora.
+- Tabla de eventos de seguridad con fecha y hora completas.
+- Diferenciación visual de los tipos de evento y sus niveles de severidad.
 - Búsqueda por dirección IP.
 - Búsqueda por usuario.
 - Búsqueda por tipo de evento.
 - Búsqueda por método de detección.
 - Filtros por nivel de severidad.
 - Filtros temporales y por rango de fechas.
+- Contador de eventos filtrados respecto al total disponible.
 - Visualización de alertas de IA.
 - Visualización de las características analizadas por Isolation Forest.
 - Visualización de la puntuación de anomalía.
@@ -234,7 +239,7 @@ Incluye:
 - Panel de administración WAF.
 - Historial de solicitudes bloqueadas.
 - Listado de direcciones IP actualmente bloqueadas.
-- Desbloqueo manual de IP.
+- Desbloqueo manual de IP con autenticación administrativa.
 - Actualización periódica de los datos.
 
 ## 🧪 Evaluación experimental de Machine Learning
@@ -294,7 +299,9 @@ Se han realizado pruebas funcionales y experimentales para verificar el comporta
 | Respuesta HTTP 403 para IP bloqueada | ✅ |
 | Protección de IP de infraestructura | ✅ |
 | Desbloqueo manual desde dashboard | ✅ |
-| Persistencia de IP bloqueadas tras reinicio | ✅ |
+| Persistencia del archivo de bloqueos y reinicio con estado vacío | ✅ |
+| Recuperación de bloqueos WAF existentes tras reinicio | ⏳ Pendiente |
+| Estado de conexión API y última actualización en dashboard | ✅ |
 | Caducidad automática de bloqueos | ✅ |
 | Entrenamiento y carga de Isolation Forest | ✅ |
 | Análisis IA sobre tráfico del laboratorio | ✅ |
@@ -407,6 +414,9 @@ Los archivos de logs, credenciales, modelos locales y datasets experimentales se
 - [x] 📡 Monitorización y visualización de eventos SIEM.
 - [x] 🤖 Panel SOAR con estadísticas e historial de respuestas.
 - [x] 📊 Dashboard inicial en React.
+- [x] 📡 Indicador de conexión con la API y última actualización.
+- [x] 📊 Mejora visual de tarjetas estadísticas y gráficos de seguridad.
+- [x] 📋 Mejoras en tabla de eventos, fechas, severidades y clasificación UNKNOWN.
 - [x] 🔎 Búsqueda de eventos por IP, usuario y tipo.
 - [x] 🎚️ Filtros por nivel de severidad.
 - [x] 📅 Filtros temporales y por rango de fechas.
