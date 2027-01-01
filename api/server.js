@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const app = express();
 
 const PORT = Number(process.env.PORT) || 3001;
-const LOG_FILE = '/logs/security.log';
+const LOG_FILE = process.env.LOG_FILE || '/logs/security.log';
 
 const SOAR_TOKEN = process.env.SOAR_TOKEN || '';
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || '';
@@ -251,7 +251,12 @@ app.get('/api/events', async (req, res) => {
   }
 });
 
-// Iniciar servidor.
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`BLUE TEAM API escuchando en puerto ${PORT}`);
-});
+// Iniciar servidor únicamente cuando se ejecuta directamente.
+if (require.main === module) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`BLUE TEAM API escuchando en puerto ${PORT}`);
+  });
+}
+
+// Exportar la aplicación para las pruebas automatizadas.
+module.exports = app;
