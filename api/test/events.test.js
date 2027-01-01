@@ -21,16 +21,67 @@ fs.writeFileSync(
     sampleEvents.map(event => JSON.stringify(event)).join('\n') + '\n'
 );
 
+const mockWafRequests = [];
+let mockWafStatus = 200;
+let mockWafUnavailable = false;
+
+const mockWaf = http.createServer(async (req, res) => {
+    let body = '';
+
+    for await (const chunk of req) {
+        body += chunk;
+    }
+
+    mockWafRequests.push({
+        method: req.method,
+        url: req.url,
+        token: req.headers['x-soar-token'],
+        body: body ? JSON.parse(body) : null
+    });
+
+    if (mockWafUnavailable) {
+        req.socket.destroy();
+        return;
+    }
+
+    res.writeHead(mockWafStatus, { 'Content-Type': 'application/json' });
+
+    if (req.url === '/admin/blocked-ips') {
+        return res.end(JSON.stringify({ blockedIps: ['192.0.2.10'] }));
+    }
+
+    if (req.url === '/admin/unblock-ip') {
+        return res.end(JSON.stringify({
+            success: true,
+            message: 'IP desbloqueada'
+        }));
+    }
+
+    res.writeHead(404);
+    res.end(JSON.stringify({ error: 'Endpoint no encontrado' }));
+});
+
 process.env.LOG_FILE = logFile;
 process.env.ADMIN_USERNAME = 'test-admin';
 process.env.ADMIN_PASSWORD = 'test-password';
+process.env.SOAR_TOKEN = 'test-soar-token';
 
-const app = require('../server');
+
 
 let server;
 let baseUrl;
 
 test.before(async () => {
+    await new Promise((resolve, reject) => {
+        mockWaf.once('error', reject);
+        mockWaf.listen(0, '127.0.0.1', resolve);
+    });
+
+    const wafAddress = mockWaf.address();
+    process.env.VICTIM_URL = `http://127.0.0.1:${wafAddress.port}`;
+    const app = require('../server');
+
+    // La API se importa después de configurar VICTIM_URL.
     server = http.createServer(app);
 
     await new Promise((resolve, reject) => {
@@ -45,6 +96,9 @@ test.before(async () => {
 test.after(async () => {
     if (server) {
         await new Promise(resolve => server.close(resolve));
+    }
+    if (mockWaf) {
+        await new Promise(resolve => mockWaf.close(resolve));
     }
 
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -173,4 +227,74 @@ test('GET /api/events ignora líneas JSON inválidas', async () => {
     assert.equal(response.status, 200);
     assert.equal(data.total, 4);
     assert.equal(data.events.length, 4);
+});
+
+test('GET /api/waf/blocked-ips consulta el WAF y transmite el token SOAR', async () => {
+    mockWafRequests.length = 0;
+
+    const response = await fetch(`${baseUrl}/api/waf/blocked-ips`);
+    const data = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(data.blockedIps, ['192.0.2.10']);
+
+    assert.equal(mockWafRequests.length, 1);
+    assert.equal(mockWafRequests[0].method, 'GET');
+    assert.equal(mockWafRequests[0].url, '/admin/blocked-ips');
+    assert.equal(mockWafRequests[0].token, 'test-soar-token');
+});
+
+test('POST /api/waf/unblock-ip transmite la IP y las autenticaciones al WAF', async () => {
+    mockWafRequests.length = 0;
+
+    const ip = '192.0.2.25';
+
+    const response = await fetch(`${baseUrl}/api/waf/unblock-ip`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Basic ${Buffer.from('test-admin:test-password').toString('base64')}`
+        },
+        body: JSON.stringify({ ip })
+    });
+
+    const data = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(data.success, true);
+    assert.equal(data.message, 'IP desbloqueada');
+
+    assert.equal(mockWafRequests.length, 1);
+    assert.equal(mockWafRequests[0].method, 'POST');
+    assert.equal(mockWafRequests[0].url, '/admin/unblock-ip');
+    assert.equal(mockWafRequests[0].token, 'test-soar-token');
+    assert.deepEqual(mockWafRequests[0].body, { ip });
+});
+
+test('GET /api/waf/blocked-ips conserva el error HTTP 500 del WAF', async () => {
+    mockWafStatus = 500;
+
+    try {
+        const response = await fetch(`${baseUrl}/api/waf/blocked-ips`);
+        const data = await response.json();
+
+        assert.equal(response.status, 500);
+        assert.deepEqual(data.blockedIps, ['192.0.2.10']);
+    } finally {
+        mockWafStatus = 200;
+    }
+});
+
+test('GET /api/waf/blocked-ips devuelve 502 cuando el WAF no está disponible', async () => {
+    mockWafUnavailable = true;
+
+    try {
+        const response = await fetch(`${baseUrl}/api/waf/blocked-ips`);
+        const data = await response.json();
+
+        assert.equal(response.status, 502);
+        assert.equal(data.error, 'No se pudo conectar con el WAF');
+    } finally {
+        mockWafUnavailable = false;
+    }
 });
