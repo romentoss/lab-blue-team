@@ -87,6 +87,7 @@ VENTANA_IP_SEGUNDOS = 60
 
 # Correlación de fallos por usuario
 fallos_por_usuario = defaultdict(list)
+eventos_fallidos_por_usuario = defaultdict(list)
 
 UMBRAL_FALLOS_USUARIO = 3
 VENTANA_USUARIO_SEGUNDOS = 60
@@ -112,7 +113,28 @@ def ip_en_allowlist(ip):
         or ip in IPS_INFRAESTRUCTURA
     )
 
-def registrar_alerta_usuario(usuario, ip, total_fallos):
+def registrar_alerta_usuario(
+    usuario, ip, total_fallos, eventos_fallidos=None
+):
+    eventos_fallidos = eventos_fallidos or []
+
+    endpoints = list(dict.fromkeys(
+        e.get("endpoint")
+        for e in eventos_fallidos
+        if e.get("endpoint")
+    ))
+
+    metodos = list(dict.fromkeys(
+        e.get("method")
+        for e in eventos_fallidos
+        if e.get("method")
+    ))
+
+    codigos = [
+        obtener_codigo_http(e)
+        for e in eventos_fallidos
+    ]
+
     alerta = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "event_id": str(uuid.uuid4()),
@@ -123,6 +145,11 @@ def registrar_alerta_usuario(usuario, ip, total_fallos):
         "status": "DETECTED",
         "detection_method": "User correlation",
         "failed_attempts": total_fallos,
+        "total_events": total_fallos,
+        "endpoint": ", ".join(endpoints) or "N/A",
+        "method": ", ".join(metodos) or "N/A",
+        "http_4xx": sum(400 <= c < 500 for c in codigos),
+        "http_5xx": sum(500 <= c < 600 for c in codigos),
         "window_seconds": VENTANA_USUARIO_SEGUNDOS
     }
 
@@ -676,6 +703,16 @@ def procesar_evento(evento):
                 if ahora - t <= VENTANA_USUARIO_SEGUNDOS
             ]
 
+            eventos_fallidos_por_usuario[clave_usuario].append({
+                "received_at": ahora,
+                "event": evento.copy()
+            })
+
+            eventos_fallidos_por_usuario[clave_usuario] = [
+                item for item in eventos_fallidos_por_usuario[clave_usuario]
+                if ahora - item["received_at"] <= VENTANA_USUARIO_SEGUNDOS
+            ]
+
             total_usuario = len(fallos_por_usuario[clave_usuario])
 
             print(
@@ -692,7 +729,11 @@ def procesar_evento(evento):
                     registrar_alerta_usuario(
                         usuario,
                         ip,
-                        total_usuario
+                        total_usuario,
+                        [
+                            item["event"]
+                            for item in eventos_fallidos_por_usuario[clave_usuario]
+                        ]
                     )
 
                     ultima_alerta_usuario[clave_usuario] = ahora
@@ -724,6 +765,7 @@ def procesar_evento(evento):
         if usuario_valido:
             clave_usuario = (ip, usuario)
             fallos_por_usuario[clave_usuario] = []
+            eventos_fallidos_por_usuario[clave_usuario] = []
             ultima_alerta_usuario.pop(clave_usuario, None)
 
     # Excluir eventos administrativos, bloqueados y alertas IA

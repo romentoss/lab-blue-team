@@ -3,6 +3,8 @@ import unittest
 import detector
 
 from unittest.mock import patch
+from unittest.mock import mock_open
+import json
 
 
 class TestObtenerCodigoHttp(unittest.TestCase):
@@ -74,6 +76,7 @@ class TestProcesarEvento(unittest.TestCase):
         detector.fallos_por_usuario.clear()
         detector.ultima_alerta_usuario.clear()
         detector.eventos_por_ip.clear()
+        detector.eventos_fallidos_por_usuario.clear()
 
         detector.SOAR_REGLAS_MODO_SIMULACION = True
 
@@ -150,7 +153,8 @@ class TestProcesarEvento(unittest.TestCase):
 
         detector.SOAR_REGLAS_MODO_SIMULACION = False
 
-        with patch.object(detector, "bloquear_ip_atacante") as bloquear:
+        with patch.object(detector, "bloquear_ip_atacante") as bloquear, \
+             patch.object(detector, "registrar_alerta_usuario") as registrar_alerta:
             for _ in range(3):
                 detector.procesar_evento({
                     "source_ip": ip,
@@ -159,6 +163,7 @@ class TestProcesarEvento(unittest.TestCase):
                 })
 
         bloquear.assert_not_called()
+        registrar_alerta.assert_called_once()
         self.assertNotIn(ip, detector.ips_bloqueadas)
 
     def test_evento_administrativo_no_se_agrega_a_ventana(self):
@@ -278,6 +283,89 @@ class TestProcesarEvento(unittest.TestCase):
         self.assertEqual(len(detector.intentos_fallidos), 0)
         self.assertEqual(len(detector.fallos_por_ip), 0)
         self.assertEqual(len(detector.eventos_por_ip), 0)
+
+class TestAlertaCorrelacionUsuario(unittest.TestCase):
+
+    def test_alerta_incluye_datos_http_correlacionados(self):
+        eventos = [
+            {
+                "endpoint": "/login",
+                "method": "POST",
+                "status_code": 401
+            },
+            {
+                "endpoint": "/login",
+                "method": "POST",
+                "status_code": 401
+            },
+            {
+                "endpoint": "/login",
+                "method": "POST",
+                "status_code": 401
+            }
+        ]
+
+        archivo_mock = mock_open()
+
+        with patch("builtins.open", archivo_mock):
+            detector.registrar_alerta_usuario(
+                "alice",
+                "192.0.2.10",
+                3,
+                eventos
+            )
+
+        contenido = archivo_mock().write.call_args[0][0]
+        alerta = json.loads(contenido)
+
+        self.assertEqual(alerta["endpoint"], "/login")
+        self.assertEqual(alerta["method"], "POST")
+        self.assertEqual(alerta["failed_attempts"], 3)
+        self.assertEqual(alerta["total_events"], 3)
+        self.assertEqual(alerta["http_4xx"], 3)
+        self.assertEqual(alerta["http_5xx"], 0)
+        self.assertEqual(
+            alerta["detection_method"],
+            "User correlation"
+        )
+
+    def test_tres_fallos_generan_alerta_con_datos_http(self):
+        ip = "192.0.2.80"
+        eventos = [
+            {
+                "source_ip": ip,
+                "username": "alice",
+                "status": "FAILED",
+                "method": "POST",
+                "endpoint": "/login",
+                "status_code": 401
+            }
+            for _ in range(3)
+        ]
+
+        with patch.object(detector, "registrar_alerta_usuario") as alerta:
+            for evento in eventos:
+                detector.procesar_evento(evento)
+
+        alerta.assert_called_once()
+        args = alerta.call_args.args
+
+        self.assertEqual(args[0], "alice")
+        self.assertEqual(args[1], ip)
+        self.assertEqual(args[2], 3)
+        self.assertEqual(len(args[3]), 3)
+        self.assertEqual(
+            [e["status_code"] for e in args[3]],
+            [401, 401, 401]
+        )
+        self.assertEqual(
+            [e["endpoint"] for e in args[3]],
+            ["/login", "/login", "/login"]
+        )
+        self.assertEqual(
+            [e["method"] for e in args[3]],
+            ["POST", "POST", "POST"]
+        )
 
 if __name__ == "__main__":
     unittest.main()

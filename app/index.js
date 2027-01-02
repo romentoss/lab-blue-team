@@ -479,6 +479,9 @@ app.post('/login', (req, res) => {
             source_ip: ip,
             username: req.auditUsername,
             status: 'SUCCESS',
+            method: req.method,
+            endpoint: req.path,
+            status_code: 200,
             event_severity: 'low'
         });
 
@@ -492,6 +495,9 @@ app.post('/login', (req, res) => {
         source_ip: ip,
         username: req.auditUsername,
         status: 'FAILED',
+        method: req.method,
+        endpoint: req.path,
+        status_code: 401,
         event_severity: 'medium'
     });
 
