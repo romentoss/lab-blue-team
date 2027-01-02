@@ -18,6 +18,8 @@ from sklearn.ensemble import IsolationForest
 # =====================================================
 
 LOG_FILE = "/logs/security.log"
+HEARTBEAT_FILE = Path("/tmp/siem-heartbeat")
+HEARTBEAT_INTERVAL = 10
 SOAR_WEBHOOK_URL = "http://victima:3000/admin/block-ip"
 SOAR_TOKEN = os.environ["SOAR_TOKEN"]
 
@@ -857,7 +859,7 @@ def iniciar_siem():
 
         print("[IA] No existe un modelo guardado.")
         print("[IA] Nuevo aprendizaje iniciado.")
-
+    ultimo_heartbeat = 0
     while not os.path.exists(LOG_FILE):
         time.sleep(1)
 
@@ -868,6 +870,11 @@ def iniciar_siem():
         while True:
 
             linea = f.readline()
+            ahora_heartbeat = time.time()
+
+            if ahora_heartbeat - ultimo_heartbeat >= HEARTBEAT_INTERVAL:
+                HEARTBEAT_FILE.touch()
+                ultimo_heartbeat = ahora_heartbeat
 
             if not linea:
 

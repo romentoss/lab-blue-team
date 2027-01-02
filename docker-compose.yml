@@ -54,6 +54,16 @@ services:
     depends_on:
       victima:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from pathlib import Path; import time; p=Path('/tmp/siem-heartbeat'); exit(0 if p.exists() and time.time()-p.stat().st_mtime < 30 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks:
       - red-laboratorio
 

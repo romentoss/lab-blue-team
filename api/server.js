@@ -143,11 +143,31 @@ async function readLastEvents(limit, offset = 0) {
   };
 }
 
-// Estado de la API.
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'healthy',
+// Estado de la API y disponibilidad del WAF.
+app.get('/api/health', async (req, res) => {
+  let wafStatus = 'healthy';
+
+  try {
+    const response = await wafRequest('/admin/blocked-ips');
+
+    if (!response.ok) {
+      wafStatus = 'unhealthy';
+    } else {
+      await response.body?.cancel();
+    }
+  } catch {
+    wafStatus = 'unhealthy';
+  }
+
+  const healthy = wafStatus === 'healthy';
+
+  return res.status(healthy ? 200 : 503).json({
+    status: healthy ? 'healthy' : 'degraded',
     service: 'blue-team-api',
+    components: {
+      api: 'healthy',
+      waf: wafStatus
+    },
     timestamp: new Date().toISOString()
   });
 });
